@@ -1,16 +1,12 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { hear } from "../lib/voice";
+import { hear, styled, findNumber, STYLES } from "../lib/voice";
 
 const split = (t: string) => t.match(/[^।.?!\n]*(?:[।?!\n]|\.(?!\d))+|[^।.?!\n]+/g)?.filter((x) => x.trim()) ?? [];
-const utter = (t: string) => {
-  const u = new SpeechSynthesisUtterance(t);
-  u.lang = /[\u0980-\u09FF]/.test(t) ? "bn-BD" : "en-US";
-  return u;
-};
+let style = 0; // chosen voice, remembered on this device
 const speak = (t: string) => {
   speechSynthesis.cancel();
-  for (const part of split(t)) speechSynthesis.speak(utter(part));
+  for (const part of split(t)) speechSynthesis.speak(styled(part, style));
 };
 
 async function ocr(image: File | HTMLCanvasElement) {
@@ -20,7 +16,7 @@ async function ocr(image: File | HTMLCanvasElement) {
   finally { await worker.terminate(); }
 }
 
-const COMMANDS = "পড়ুন, থামুন, বিরতি, চালিয়ে যান, পরের অংশ, আগের অংশ, পরের পৃষ্ঠা, আগের পৃষ্ঠা, বুঝিয়ে দিন, সারাংশ, ক্যামেরা, ফাইল খুলুন, সাহায্য, লগআউট";
+const COMMANDS = "দুই নম্বর পেজ থেকে পড়ো, তিন নম্বর লাইন থেকে পড়ো, কণ্ঠ বদলাও, পড়ুন, থামুন, বিরতি, চালিয়ে যান, পরের অংশ, আগের অংশ, পরের পৃষ্ঠা, আগের পৃষ্ঠা, বুঝিয়ে দিন, সারাংশ, ক্যামেরা, ফাইল খুলুন, সাহায্য, লগআউট";
 
 export default function Reader() {
   const [text, setText] = useState("");
@@ -37,28 +33,42 @@ export default function Reader() {
   const camera = useRef<HTMLInputElement>(null);
   const picker = useRef<HTMLInputElement>(null);
   const parts = split(text);
+  const playing = useRef(0); // a newer playback or a stop ends the automatic page turn
+  const [voice, setVoice] = useState(0);
+
+  useEffect(() => {
+    try { style = Number(localStorage.getItem("voice")) % STYLES.length || 0; setVoice(style); } catch {}
+  }, []);
+  function pickVoice(n: number) {
+    style = n; setVoice(n);
+    try { localStorage.setItem("voice", String(n)); } catch {}
+    say(`${STYLES[n].name}। আমি এভাবে পড়ব।`);
+  }
 
   useEffect(() => () => speechSynthesis.cancel(), []);
 
   const say = (m: string) => { setStatus(m); speak(m); };
-  const halt = () => speechSynthesis.cancel();
+  const halt = () => { playing.current++; speechSynthesis.cancel(); };
 
-  function playFrom(i: number, list = parts) {
+  function playFrom(i: number, list = parts, at_page = page) {
     if (!list.length) return say("পড়ার মতো কিছু নেই।");
     halt();
     const start = Math.min(Math.max(i, 0), list.length - 1);
     pos.current = start; setAt(start);
+    const run = playing.current;
     list.slice(start).forEach((p, k) => {
-      const u = utter(p);
+      const u = styled(p, style);
+      // at the end of a PDF page, carry on with the next one
+      if (start + k === list.length - 1) u.onend = () => { if (run === playing.current && pdf.current && at_page < pdf.current.numPages) readPage(at_page + 1); };
       u.onstart = () => { pos.current = start + k; setAt(start + k); };
       speechSynthesis.speak(u);
     });
   }
 
-  const show = (t: string) => {
+  const show = (t: string, at_page = page) => {
     setText(t); setAt(-1); pos.current = 0;
     if (!t) return say("লেখা পাওয়া যায়নি।");
-    setStatus("পড়ে শোনাচ্ছি।"); playFrom(0, split(t));
+    setStatus("পড়ে শোনাচ্ছি।"); playFrom(0, split(t), at_page);
   };
 
   async function readPage(n: number) {
@@ -66,6 +76,7 @@ export default function Reader() {
     if (!d) return say("আগে একটি PDF খুলুন।");
     if (n < 1 || n > d.numPages) return say("আর কোনো পৃষ্ঠা নেই।");
     const id = ++job.current;
+    halt();
     setPage(n); setText(""); say(`পৃষ্ঠা ${n} লোড হচ্ছে`);
     try {
       const pg = await d.getPage(n);
@@ -78,7 +89,7 @@ export default function Reader() {
         t = await ocr(canvas);
       }
       if (id !== job.current) return;
-      show(t);
+      show(t, n);
       fetch("/api/history", { method: "POST", body: JSON.stringify({ doc: doc.current, page: n }) }).catch(() => {});
     } catch { if (id === job.current) say("পৃষ্ঠাটি পড়া যায়নি।"); }
   }
@@ -122,7 +133,15 @@ export default function Reader() {
   function command(c: string) {
     // both sides are normalized, or য় and ড় never match
     const has = (...w: string[]) => w.some((x) => c.includes(x.normalize("NFC")));
-    if (has("next part", "next paragraph", "পরের অংশ")) playFrom(pos.current + 1);
+    const n = findNumber(c);
+    if (n !== null && has("page", "পেজ", "পৃষ্ঠা", "পাতা")) return void readPage(n);
+    if (n !== null && has("line", "part", "paragraph", "লাইন", "অংশ", "বাক্য")) return playFrom(n - 1);
+    // "<some words> থেকে পড়ো": start at the sentence containing those words
+    const from = c.match(/^(.+?)\s*(?:লেখা\s*)?থেকে\s*পড়/)?.[1]?.replace(/(এখান|সেখান)$/, "").trim();
+    if (from) { const i = parts.findIndex((p) => p.toLowerCase().normalize("NFC").includes(from)); return i < 0 ? say("এই কথাটা এই পৃষ্ঠায় পাইনি।") : playFrom(i); }
+    if (has("voice", "কণ্ঠ", "গলা")) pickVoice((style + 1) % STYLES.length);
+    else if (has("এখান থেকে", "from here")) playFrom(pos.current);
+    else if (has("next part", "next paragraph", "পরের অংশ")) playFrom(pos.current + 1);
     else if (has("previous part", "previous paragraph", "আগের অংশ")) playFrom(pos.current - 1);
     else if (has("next", "পরের", "পরবর্তী")) readPage(page + 1);
     else if (has("previous", "আগের")) readPage(page - 1);
@@ -155,6 +174,7 @@ export default function Reader() {
         <button onClick={() => command("help")}>কী কী বলা যায়</button>
       </div>
     </div>
+    <div className="chips" role="group" aria-label="কণ্ঠ">{STYLES.map((v, i) => <button key={v.name} aria-pressed={voice === i} onClick={() => pickVoice(i)}>{v.name}</button>)}</div>
     <div className="pick">
       <label>ছবি তুলুন<input ref={camera} type="file" accept="image/*" capture="environment" onChange={(e) => { open(e.target.files?.[0]); e.target.value = ""; }} /></label>
       <label>ফাইল বেছে নিন<input ref={picker} type="file" accept="image/*,application/pdf" onChange={(e) => { open(e.target.files?.[0]); e.target.value = ""; }} /></label>
