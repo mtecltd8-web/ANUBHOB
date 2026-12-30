@@ -10,6 +10,7 @@ export async function GET(req: Request) {
   if (!s) return deny(401);
   const doc = new URL(req.url).searchParams.get("doc") ?? "";
   await connect();
+  if (!doc) return NextResponse.json({ docs: await History.find({ userId: s.id }, "-_id doc page").sort({ updatedAt: -1 }).limit(8).lean() });
   const row = await History.findOne({ userId: s.id, doc });
   return NextResponse.json({ page: row?.page ?? 1 });
 }

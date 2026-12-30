@@ -1,13 +1,15 @@
 "use client";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
+const split = (t: string) => t.match(/[^।.?!\n]*(?:[।?!\n]|\.(?!\d))+|[^।.?!\n]+/g)?.filter((x) => x.trim()) ?? [];
+const utter = (t: string) => {
+  const u = new SpeechSynthesisUtterance(t);
+  u.lang = /[\u0980-\u09FF]/.test(t) ? "bn-BD" : "en-US";
+  return u;
+};
 const speak = (t: string) => {
   speechSynthesis.cancel();
-  for (const part of t.match(/[^।.?!\n]+[।.?!]?/g) ?? []) {
-    const u = new SpeechSynthesisUtterance(part);
-    u.lang = /[\u0980-\u09FF]/.test(part) ? "bn-BD" : "en-US";
-    speechSynthesis.speak(u);
-  }
+  for (const part of split(t)) speechSynthesis.speak(utter(part));
 };
 
 async function ocr(image: File | HTMLCanvasElement) {
@@ -17,19 +19,46 @@ async function ocr(image: File | HTMLCanvasElement) {
   finally { await worker.terminate(); }
 }
 
+const COMMANDS = "পড়ুন, থামুন, বিরতি, চালিয়ে যান, পরের অংশ, আগের অংশ, পরের পৃষ্ঠা, আগের পৃষ্ঠা, বুঝিয়ে দিন, সারাংশ, ক্যামেরা, ফাইল খুলুন, সাহায্য, লগআউট";
+
 export default function Reader() {
   const [text, setText] = useState("");
-  const [status, setStatus] = useState("ছবি বা PDF বেছে নিন।");
+  const [status, setStatus] = useState("ছবি তুলুন, অথবা ছবি বা PDF বেছে নিন।");
   const [page, setPage] = useState(1);
   const [pages, setPages] = useState(0);
   const [lang, setLang] = useState("bn-BD");
+  const [listening, setListening] = useState(false);
+  const [at, setAt] = useState(-1);
   const pdf = useRef<any>(null);
   const doc = useRef("");
   const job = useRef(0); // ignore results from an older request
-  const input = useRef<HTMLInputElement>(null);
+  const pos = useRef(0);
+  const camera = useRef<HTMLInputElement>(null);
+  const picker = useRef<HTMLInputElement>(null);
+  const parts = split(text);
+
+  useEffect(() => () => speechSynthesis.cancel(), []);
 
   const say = (m: string) => { setStatus(m); speak(m); };
-  const show = (t: string) => { setText(t); setStatus(t ? "পড়া শেষ।" : "লেখা পাওয়া যায়নি।"); speak(t || "লেখা পাওয়া যায়নি"); };
+  const halt = () => speechSynthesis.cancel();
+
+  function playFrom(i: number, list = parts) {
+    if (!list.length) return say("পড়ার মতো কিছু নেই।");
+    halt();
+    const start = Math.min(Math.max(i, 0), list.length - 1);
+    pos.current = start; setAt(start);
+    list.slice(start).forEach((p, k) => {
+      const u = utter(p);
+      u.onstart = () => { pos.current = start + k; setAt(start + k); };
+      speechSynthesis.speak(u);
+    });
+  }
+
+  const show = (t: string) => {
+    setText(t); setAt(-1); pos.current = 0;
+    if (!t) return say("লেখা পাওয়া যায়নি।");
+    setStatus("পড়ে শোনাচ্ছি।"); playFrom(0, split(t));
+  };
 
   async function readPage(n: number) {
     const d = pdf.current;
@@ -84,54 +113,78 @@ export default function Reader() {
     } catch { if (id === job.current) say("সংযোগ পাওয়া যাচ্ছে না।"); }
   }
 
+  async function logout() {
+    await fetch("/api/auth", { method: "DELETE" });
+    location.assign("/");
+  }
+
   function command(c: string) {
-    const has = (...w: string[]) => w.some((x) => c.includes(x));
-    if (has("next", "পরের", "পরবর্তী")) readPage(page + 1);
+    // both sides are normalized, or য় and ড় never match
+    const has = (...w: string[]) => w.some((x) => c.includes(x.normalize("NFC")));
+    if (has("next part", "next paragraph", "পরের অংশ")) playFrom(pos.current + 1);
+    else if (has("previous part", "previous paragraph", "আগের অংশ")) playFrom(pos.current - 1);
+    else if (has("next", "পরের", "পরবর্তী")) readPage(page + 1);
     else if (has("previous", "আগের")) readPage(page - 1);
-    else if (has("pause", "বিরতি")) speechSynthesis.pause();
-    else if (has("resume", "চালিয়ে")) speechSynthesis.resume();
-    else if (has("stop", "থাম")) speechSynthesis.cancel();
+    else if (has("pause", "বিরতি")) halt();
+    else if (has("resume", "continue", "চালিয়ে")) playFrom(pos.current);
+    else if (has("stop", "থাম")) { halt(); pos.current = 0; setAt(-1); }
     else if (has("explain", "বুঝিয়ে")) ask("explain");
     else if (has("summar", "সারাংশ")) ask("summary");
-    else if (has("open", "camera", "খোল", "ক্যামেরা")) { input.current?.focus(); speak("ফাইল খুলতে এন্টার চাপুন বা বোতামে ট্যাপ করুন"); }
-    else if (has("read", "repeat", "পড়", "আবার")) speak(text || "পড়ার মতো কিছু নেই");
-    else speak("বুঝতে পারিনি");
+    else if (has("log out", "logout", "লগআউট", "লগ আউট")) logout();
+    else if (has("help", "সাহায্য")) say(`আপনি বলতে পারেন: ${COMMANDS}`);
+    else if (has("camera", "ক্যামেরা")) { camera.current?.focus(); speak("ক্যামেরা খুলতে এন্টার চাপুন বা বোতামে ট্যাপ করুন"); }
+    else if (has("open", "খোল")) { picker.current?.focus(); speak("ফাইল খুলতে এন্টার চাপুন বা বোতামে ট্যাপ করুন"); }
+    else if (has("repeat", "আবার")) playFrom(pos.current);
+    else if (has("read", "পড়")) playFrom(0);
+    else say("বুঝতে পারিনি। সাহায্য বলুন।");
   }
 
   function listen() {
     const w = window as any;
     const SR = w.SpeechRecognition || w.webkitSpeechRecognition;
     if (!SR) return say("এই ব্রাউজারে ভয়েস কমান্ড চলে না।");
-    speechSynthesis.cancel();
+    halt();
     const r = new SR();
     r.lang = lang;
     r.onresult = (e: any) => command(e.results[0][0].transcript.toLowerCase().normalize("NFC"));
     r.onerror = () => say("শোনা যায়নি। আবার বলুন।");
-    r.start();
+    r.onend = () => setListening(false);
+    setListening(true); r.start();
   }
 
-  return (<section>
-    <h2>রিডিং অ্যাসিস্ট্যান্ট</h2>
-    <button onClick={listen}>ভয়েস কমান্ড দিন</button>
-    <select aria-label="কমান্ডের ভাষা" value={lang} onChange={(e) => setLang(e.target.value)}>
-      <option value="bn-BD">বাংলা কমান্ড</option><option value="en-US">English commands</option>
-    </select>
-    <label>ছবি বা PDF<input ref={input} type="file" accept="image/*,application/pdf" onChange={(e) => open(e.target.files?.[0])} /></label>
-    <p role="status">{status}</p>
-    {pages > 0 && <>
-      <label>পৃষ্ঠা ({pages}টির মধ্যে {page})<input type="number" min={1} max={pages} key={page} defaultValue={page}
-        onKeyDown={(e) => e.key === "Enter" && readPage(Number(e.currentTarget.value))} /></label>
+  return (<>
+    <h1 className="status">রিডিং অ্যাসিস্ট্যান্ট</h1>
+    <div className="mic">
+      <button className={listening ? "primary live" : "primary"} disabled={listening} onClick={listen}>{listening ? "শুনছি" : "বলুন"}</button>
+      <div className="chips" role="group" aria-label="কমান্ডের ভাষা">
+        <button aria-pressed={lang === "bn-BD"} onClick={() => setLang("bn-BD")}>বাংলা</button>
+        <button aria-pressed={lang === "en-US"} onClick={() => setLang("en-US")}>English</button>
+        <button onClick={() => command("help")}>কী কী বলা যায়</button>
+      </div>
+    </div>
+    <div className="pick">
+      <label>ছবি তুলুন<input ref={camera} type="file" accept="image/*" capture="environment" onChange={(e) => { open(e.target.files?.[0]); e.target.value = ""; }} /></label>
+      <label>ফাইল বেছে নিন<input ref={picker} type="file" accept="image/*,application/pdf" onChange={(e) => { open(e.target.files?.[0]); e.target.value = ""; }} /></label>
+    </div>
+    <p role="status" className="status">{status}</p>
+    {pages > 0 && <div className="row">
       <button onClick={() => readPage(page - 1)}>আগের পৃষ্ঠা</button>
+      <label className="grow">পৃষ্ঠা {page} / {pages}<input type="number" min={1} max={pages} key={page} defaultValue={page}
+        onKeyDown={(e) => e.key === "Enter" && readPage(Number(e.currentTarget.value))} /></label>
       <button onClick={() => readPage(page + 1)}>পরের পৃষ্ঠা</button>
-    </>}
+    </div>}
     {text && <>
-      <button onClick={() => speak(text)}>পড়ে শোনান</button>
-      <button onClick={() => speechSynthesis.pause()}>বিরতি</button>
-      <button onClick={() => speechSynthesis.resume()}>চালিয়ে যান</button>
-      <button onClick={() => speechSynthesis.cancel()}>থামান</button>
-      <button onClick={() => ask("explain")}>সহজ করে বুঝিয়ে দিন</button>
-      <button onClick={() => ask("summary")}>সারাংশ বলুন</button>
-      <p style={{ whiteSpace: "pre-wrap" }}>{text}</p>
+      <div className="row">
+        <button onClick={() => ask("explain")}>সহজ করে বুঝিয়ে দিন</button>
+        <button onClick={() => ask("summary")}>সারাংশ বলুন</button>
+      </div>
+      <p className="text">{parts.map((p, i) => <span key={i} className={i === at ? "on" : ""} onClick={() => playFrom(i)}>{p}</span>)}</p>
+      <div className="player"><div className="row">
+        <button aria-label="আগের অংশ" onClick={() => playFrom(pos.current - 1)}>আগেরটা</button>
+        <button className="primary" onClick={() => playFrom(pos.current)}>পড়ুন</button>
+        <button onClick={halt}>বিরতি</button>
+        <button aria-label="পরের অংশ" onClick={() => playFrom(pos.current + 1)}>পরেরটা</button>
+      </div></div>
     </>}
-  </section>);
+  </>);
 }

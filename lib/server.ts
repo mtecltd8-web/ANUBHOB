@@ -17,6 +17,7 @@ export const User = mongoose.models.User || mongoose.model("User", new mongoose.
   email: { type: String, unique: true, required: true },
   passwordHash: String,
   profile: { type: String, enum: ["blind", "deaf"], required: true },
+  admin: Boolean,
 }, { timestamps: true }));
 
 function secret() {
@@ -33,7 +34,11 @@ export async function setSession(s: Session) {
 export async function getSession(): Promise<Session | null> {
   const token = (await cookies()).get("session")?.value;
   if (!token) return null;
-  try { return (await jwtVerify(token, secret())).payload as unknown as Session; } catch { return null; }
+  try {
+    const s = (await jwtVerify(token, secret())).payload as unknown as Session;
+    await connect();
+    return (await User.exists({ _id: s.id })) ? s : null; // deleted accounts lose access at once
+  } catch { return null; }
 }
 
 export const History = mongoose.models.History || mongoose.model("History", new mongoose.Schema({
@@ -57,4 +62,14 @@ export const Practice = mongoose.models.Practice || mongoose.model("Practice", n
 export const Progress = mongoose.models.Progress || mongoose.model("Progress", new mongoose.Schema({
   userId: { type: String, unique: true }, weeks: [Number],
 }));
-export const isAdmin = (s: Session) => (process.env.ADMIN_USER_IDS ?? "").split(",").includes(s.id);
+export async function isAdmin(s: Session) {
+  if ((process.env.ADMIN_USER_IDS ?? "").split(",").includes(s.id)) return true;
+  await connect();
+  return !!(await User.exists({ _id: s.id, admin: true }));
+}
+export const Config = mongoose.models.Config || mongoose.model("Config", new mongoose.Schema({ key: { type: String, unique: true }, value: mongoose.Schema.Types.Mixed }));
+export async function getFeatures() {
+  await connect();
+  const row = await Config.findOne({ key: "features" }).lean<{ value?: Record<string, boolean> }>();
+  return { learn: true, practice: true, ai: true, ...row?.value };
+}

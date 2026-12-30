@@ -4,7 +4,7 @@ import { connect, getSession, Practice, Progress } from "../../../lib/server";
 
 const schema = z.union([
   z.object({ week: z.number().int().min(1).max(6) }),
-  z.object({ signId: z.string().max(20), score: z.number().int().min(0).max(100) }),
+  z.object({ signId: z.string().max(40), score: z.number().int().min(0).max(100) }),
 ]);
 const deny = (status: number) => NextResponse.json({ error: "request failed" }, { status });
 
@@ -13,7 +13,8 @@ export async function GET() {
   if (!s) return deny(401);
   await connect();
   const row = await Progress.findOne({ userId: s.id });
-  return NextResponse.json({ weeks: row?.weeks ?? [] });
+  const scores = await Practice.find({ userId: s.id }, "-_id signId score").sort({ createdAt: -1 }).limit(8).lean();
+  return NextResponse.json({ weeks: row?.weeks ?? [], scores });
 }
 
 export async function POST(req: Request) {

@@ -18,12 +18,12 @@ export async function GET() {
   const s = await getSession();
   if (!s) return deny(401);
   await connect();
-  return NextResponse.json({ signs: await Sign.find({}, "-_id signId videoUrl samples bn words frames").lean(), admin: isAdmin(s) });
+  return NextResponse.json({ signs: await Sign.find({}, "-_id signId videoUrl samples bn words frames").lean(), admin: await isAdmin(s) });
 }
 
 export async function POST(req: Request) {
   const s = await getSession();
-  if (!s || !isAdmin(s)) return deny(403);
+  if (!s || !(await isAdmin(s))) return deny(403);
   const p = schema.safeParse(await req.json().catch(() => null));
   if (!p.success) return deny(400);
   const { signId, sample, videoUrl, bn, words, frames } = p.data;

@@ -11,17 +11,22 @@ function normalize(p: { x: number; y: number; z: number }[]) {
 }
 const distance = (a: number[], b: number[]) => Math.sqrt(a.reduce((t, n, i) => t + (n - b[i]) ** 2, 0) / 21);
 
-export default function Practice({ signs, names, admin, reload, onRecognize }: { onRecognize: (word: string) => void; signs: SignData[]; names: Record<string, string>; admin: boolean; reload: () => void }) {
+// with a target this is practice (scored); without one it only reads a reply
+export default function Practice({ signs, names, target, admin, reload, onRecognize }: {
+  signs: SignData[]; names: Record<string, string>; target?: string; admin?: boolean; reload: () => void; onRecognize?: (word: string) => void;
+}) {
   const video = useRef<HTMLVideoElement>(null);
   const model = useRef<any>(null);
+  const stream = useRef<MediaStream | null>(null);
+  const gone = useRef(false);
   const [on, setOn] = useState(false);
-  const [target, setTarget] = useState("come");
   const [msg, setMsg] = useState("");
 
-  useEffect(() => () => {
-    (video.current?.srcObject as MediaStream | null)?.getTracks().forEach((t) => t.stop());
-    model.current?.close();
+  useEffect(() => {
+    gone.current = false;
+    return () => { gone.current = true; stream.current?.getTracks().forEach((t) => t.stop()); model.current?.close(); model.current = null; };
   }, []);
+  useEffect(() => setMsg(""), [target]);
 
   async function start() {
     setMsg("ক্যামেরা চালু হচ্ছে…");
@@ -32,10 +37,14 @@ export default function Practice({ signs, names, admin, reload, onRecognize }: {
         baseOptions: { modelAssetPath: "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task" },
         runningMode: "VIDEO", numHands: 1,
       });
-      video.current!.srcObject = await navigator.mediaDevices.getUserMedia({ video: true });
-      await video.current!.play();
-      setOn(true); setMsg("");
-    } catch { setMsg("ক্যামেরা চালু করা যায়নি। অনুমতি দিন।"); }
+      const media = await navigator.mediaDevices.getUserMedia({ video: true });
+      // the person may have left this screen while permission was pending
+      if (gone.current || !video.current) return media.getTracks().forEach((t) => t.stop());
+      stream.current = media;
+      video.current.srcObject = media;
+      await video.current.play();
+      setOn(true); setMsg("এক হাত ক্যামেরার সামনে ধরুন।");
+    } catch { setMsg("ক্যামেরা চালু করা যায়নি। ব্রাউজারে অনুমতি দিন।"); }
   }
 
   const capture = () => {
@@ -45,35 +54,33 @@ export default function Practice({ signs, names, admin, reload, onRecognize }: {
   };
   const post = (url: string, body: object) => fetch(url, { method: "POST", body: JSON.stringify(body) });
 
-  function recognize() {
+  async function recognize() {
     const now = capture();
     if (!now) return;
     const ranked = signs.flatMap((s) => (s.samples ?? []).map((x) => ({ id: s.signId, d: distance(now, x) }))).sort((a, b) => a.d - b.d);
-    if (!ranked.length) return setMsg("এখনো কোনো sample যোগ হয়নি।");
-    const own = ranked.find((r) => r.id === target);
+    if (!ranked.length) return setMsg("ইশারা চেনার নমুনা এখনো যোগ করা হয়নি।");
+    const own = target ? ranked.find((r) => r.id === target) : undefined;
     const score = own ? Math.max(0, Math.round((1 - own.d * 2) * 100)) : null;
-    if (score !== null) post("/api/progress", { signId: target, score });
     const best = ranked[0].d < 0.25 ? names[ranked[0].id] : "";
-    setMsg(`${best ? "চেনা গেছে: " + best : "চেনা যায়নি"}${score !== null ? `। স্কোর ${score}` : ""}`);
-    if (best) { onRecognize(best); const u = new SpeechSynthesisUtterance(best); u.lang = "bn-BD"; speechSynthesis.speak(u); }
+    setMsg(`${best ? "চেনা গেছে: " + best : "চেনা যায়নি"}${score !== null ? `। স্কোর ${score}` : target ? "। এই ইশারার নমুনা নেই।" : ""}`);
+    if (best && onRecognize) { onRecognize(best); const u = new SpeechSynthesisUtterance(best); u.lang = "bn-BD"; speechSynthesis.speak(u); }
+    if (score !== null) { await post("/api/progress", { signId: target, score }).catch(() => {}); reload(); }
   }
 
   async function record() {
     const sample = capture();
     if (!sample) return;
     const r = await post("/api/signs", { signId: target, sample });
-    setMsg(r.ok ? "Sample সেভ হয়েছে।" : "সেভ হয়নি।");
+    setMsg(r.ok ? "নমুনা সেভ হয়েছে।" : "সেভ হয়নি।");
     reload();
   }
 
-  return (<section>
-    <h2>ইশারা অনুশীলন</h2>
-    <select aria-label="ইশারা" value={target} onChange={(e) => setTarget(e.target.value)}>
-      {Object.entries(names).map(([id, n]) => <option key={id} value={id}>{n}</option>)}
-    </select>
-    <video ref={video} muted playsInline width="100%" style={{ transform: "scaleX(-1)" }} />
-    {!on ? <button onClick={start}>ক্যামেরা চালু করুন</button> : <button onClick={recognize}>ইশারা যাচাই করুন</button>}
-    {on && admin && <button onClick={record}>Admin: এই ইশারার sample সেভ</button>}
+  return (<div>
+    <video ref={video} muted playsInline className="camera" hidden={!on} />
+    <div className="row">
+      {!on ? <button onClick={start}>ক্যামেরা চালু করুন</button> : <button className="primary" onClick={recognize}>ইশারা যাচাই করুন</button>}
+      {on && admin && target && <button onClick={record}>নমুনা সেভ করুন (admin)</button>}
+    </div>
     <p role="status">{msg}</p>
-  </section>);
+  </div>);
 }

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { connect, getSession, Usage } from "../../../lib/server";
+import { connect, getSession, getFeatures, Usage } from "../../../lib/server";
 
 const schema = z.object({ text: z.string().min(1).max(8000), task: z.enum(["explain", "summary"]) });
 const fail = (error: string, status: number) => NextResponse.json({ error }, { status });
@@ -10,6 +10,7 @@ export async function POST(req: Request) {
   if (!s) return fail("আবার লগইন করুন।", 401);
   const p = schema.safeParse(await req.json().catch(() => null));
   if (!p.success) return fail("লেখাটি খালি বা খুব বড়।", 400);
+  if (!(await getFeatures()).ai) return fail("AI সুবিধা এখন বন্ধ আছে।", 403);
   const key = process.env.ANTHROPIC_API_KEY;
   if (!key) return fail("AI সুবিধা এখনো চালু করা হয়নি।", 503);
   try {

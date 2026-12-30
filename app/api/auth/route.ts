@@ -29,6 +29,8 @@ export async function POST(req: Request) {
     } else if (!user || !(await bcrypt.compare(password, user.passwordHash))) {
       return fail("ইমেইল বা পাসওয়ার্ড ভুল।", 401);
     }
+    // no admin yet: the first person to sign in becomes the admin
+    if (!(await User.exists({ admin: true }))) await User.updateOne({ _id: user._id }, { admin: true });
     await setSession({ id: String(user._id), name: user.name, profile: user.profile });
     return NextResponse.json({ ok: true });
   } catch (e) {
