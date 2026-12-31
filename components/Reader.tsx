@@ -1,190 +1,99 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import { hear, styled, findNumber, STYLES } from "../lib/voice";
 
+const HOLD = 3000;
+const GUIDE = "স্ক্রিনের যেকোনো জায়গায় তিন সেকেন্ড চেপে ধরুন, কাঁপলে কমান্ড বলুন। উপরে বাঁ কোণে মেনু।";
+const COMMANDS = "ক্যামেরা অন করো, ছবি তোলো, পড়ো, থামো, সহজে বুঝিয়ে বলো, সারাংশ বলো, সেভ করো নাম, নাম খোলো, ডিলিট নাম, ফাইলের তালিকা, কণ্ঠ বদলাও, পাহারা, বাংলা মোড, ইংলিশ মোড";
 const split = (t: string) => t.match(/[^।.?!\n]*(?:[।?!\n]|\.(?!\d))+|[^।.?!\n]+/g)?.filter((x) => x.trim()) ?? [];
-const utter = (t: string) => {
-  const u = new SpeechSynthesisUtterance(t);
-  u.lang = /[\u0980-\u09FF]/.test(t) ? "bn-BD" : "en-US";
-  return u;
-};
-const speak = (t: string) => {
-  speechSynthesis.cancel();
-  for (const part of split(t)) speechSynthesis.speak(utter(part));
-};
+const files = (): Record<string, string> => { try { return JSON.parse(localStorage.getItem("files") ?? "{}"); } catch { return {}; } };
 
-async function ocr(image: File | HTMLCanvasElement) {
-  const { createWorker } = await import("tesseract.js");
-  const worker = await createWorker(["ben", "eng"]);
-  try { return (await worker.recognize(image)).data.text.trim(); }
-  finally { await worker.terminate(); }
-}
-
-const COMMANDS = "পড়ুন, থামুন, বিরতি, চালিয়ে যান, পরের অংশ, আগের অংশ, পরের পৃষ্ঠা, আগের পৃষ্ঠা, বুঝিয়ে দিন, সারাংশ, ক্যামেরা, ফাইল খুলুন, সাহায্য, লগআউট";
-
+// one hold-anywhere button, camera only: no menus to find and no files to pick
 export default function Reader() {
+  const [status, setStatus] = useState(GUIDE);
   const [text, setText] = useState("");
-  const [status, setStatus] = useState("ছবি তুলুন, অথবা ছবি বা PDF বেছে নিন।");
-  const [page, setPage] = useState(1);
-  const [pages, setPages] = useState(0);
-  const [lang, setLang] = useState("bn-BD");
-  const [listening, setListening] = useState(false);
-  const [at, setAt] = useState(-1);
-  const pdf = useRef<any>(null);
-  const doc = useRef("");
-  const job = useRef(0); // ignore results from an older request
-  const pos = useRef(0);
-  const camera = useRef<HTMLInputElement>(null);
-  const picker = useRef<HTMLInputElement>(null);
-  const parts = split(text);
+  const video = useRef<HTMLVideoElement>(null), stream = useRef<MediaStream | null>(null), timer = useRef<any>(null);
+  const lang = useRef("bn-BD"), style = useRef(0), doc = useRef(""), held = useRef(false), alive = useRef(true);
 
-  useEffect(() => () => speechSynthesis.cancel(), []);
-
+  const speak = (t: string) => { speechSynthesis.cancel(); for (const p of split(t)) speechSynthesis.speak(styled(p, style.current)); };
   const say = (m: string) => { setStatus(m); speak(m); };
-  const halt = () => speechSynthesis.cancel();
+  const show = (t: string) => { doc.current = t; setText(t); if (t) speak(t); else say("লেখা পাওয়া যায়নি। কাগজটা সোজা করে আবার ছবি তোলো বলুন।"); };
+  useEffect(() => {
+    alive.current = true;
+    return () => { alive.current = false; speechSynthesis.cancel(); stream.current?.getTracks().forEach((t) => t.stop()); };
+  }, []);
 
-  function playFrom(i: number, list = parts) {
-    if (!list.length) return say("পড়ার মতো কিছু নেই।");
-    halt();
-    const start = Math.min(Math.max(i, 0), list.length - 1);
-    pos.current = start; setAt(start);
-    list.slice(start).forEach((p, k) => {
-      const u = utter(p);
-      u.onstart = () => { pos.current = start + k; setAt(start + k); };
-      speechSynthesis.speak(u);
-    });
-  }
-
-  const show = (t: string) => {
-    setText(t); setAt(-1); pos.current = 0;
-    if (!t) return say("লেখা পাওয়া যায়নি।");
-    setStatus("পড়ে শোনাচ্ছি।"); playFrom(0, split(t));
-  };
-
-  async function readPage(n: number) {
-    const d = pdf.current;
-    if (!d) return say("আগে একটি PDF খুলুন।");
-    if (n < 1 || n > d.numPages) return say("আর কোনো পৃষ্ঠা নেই।");
-    const id = ++job.current;
-    setPage(n); setText(""); say(`পৃষ্ঠা ${n} লোড হচ্ছে`);
+  async function camera() {
     try {
-      const pg = await d.getPage(n);
-      let t: string = (await pg.getTextContent()).items.map((i: any) => (i.str ?? "") + (i.hasEOL ? "\n" : "")).join("").trim();
-      if (!t) { // scanned page
-        const viewport = pg.getViewport({ scale: 2 });
-        const canvas = document.createElement("canvas");
-        canvas.width = viewport.width; canvas.height = viewport.height;
-        await pg.render({ canvasContext: canvas.getContext("2d")!, viewport }).promise;
-        t = await ocr(canvas);
+      if (!stream.current) {
+        const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" }, width: { ideal: 1600 } } });
+        if (!alive.current || !video.current) return s.getTracks().forEach((t) => t.stop());
+        stream.current = s; video.current.srcObject = s; await video.current.play();
       }
-      if (id !== job.current) return;
-      show(t);
-      fetch("/api/history", { method: "POST", body: JSON.stringify({ doc: doc.current, page: n }) }).catch(() => {});
-    } catch { if (id === job.current) say("পৃষ্ঠাটি পড়া যায়নি।"); }
+      say("ক্যামেরা চালু। কাগজের সামনে ধরে বলুন, ছবি তোলো।");
+    } catch { say("ক্যামেরা চালু করা যায়নি। অনুমতি দিন।"); }
   }
-
-  async function open(f?: File) {
-    if (!f) return;
-    const id = ++job.current;
-    pdf.current = null; setPages(0); setText(""); say("ফাইল খোলা হচ্ছে");
+  async function photo() {
+    const v = video.current;
+    if (!stream.current || !v?.videoWidth) return say("আগে বলুন, ক্যামেরা অন করো।");
+    const canvas = document.createElement("canvas");
+    canvas.width = v.videoWidth; canvas.height = v.videoHeight; canvas.getContext("2d")!.drawImage(v, 0, 0);
+    say("ছবি তোলা হয়েছে। লেখা পড়ছি, একটু অপেক্ষা করুন।");
     try {
-      if (f.type !== "application/pdf") {
-        const t = await ocr(f);
-        if (id === job.current) show(t);
-        return;
-      }
-      const lib = await import("pdfjs-dist");
-      lib.GlobalWorkerOptions.workerSrc = new URL("pdfjs-dist/build/pdf.worker.min.mjs", import.meta.url).toString();
-      pdf.current = await lib.getDocument({ data: await f.arrayBuffer() }).promise;
-      setPages(pdf.current.numPages);
-      doc.current = `${f.name}:${f.size}`.slice(-200);
-      const r = await fetch(`/api/history?doc=${encodeURIComponent(doc.current)}`).catch(() => null);
-      await readPage(r?.ok ? (await r.json()).page : 1);
-    } catch { if (id === job.current) say("ফাইলটি পড়া যায়নি।"); }
+      const { createWorker } = await import("tesseract.js");
+      const worker = await createWorker(["ben", "eng"]);
+      try { show((await worker.recognize(canvas)).data.text.trim()); } finally { await worker.terminate(); }
+    } catch { say("লেখা পড়া যায়নি। ইন্টারনেট দেখুন।"); }
   }
-
   async function ask(task: "explain" | "summary") {
-    if (!text) return say("আগে কিছু পড়ুন।");
-    const id = ++job.current;
+    if (!doc.current) return say("আগে ছবি তুলুন।");
     say("একটু অপেক্ষা করুন");
-    try {
-      const r = await fetch("/api/explain", { method: "POST", body: JSON.stringify({ text: text.slice(0, 8000), task }) });
-      const d = await r.json();
-      if (id === job.current) say(d.result ?? d.error);
-    } catch { if (id === job.current) say("সংযোগ পাওয়া যাচ্ছে না।"); }
+    try { const d = await (await fetch("/api/explain", { method: "POST", body: JSON.stringify({ text: doc.current.slice(0, 8000), task }) })).json(); say(d.result ?? d.error); }
+    catch { say("সংযোগ পাওয়া যাচ্ছে না।"); }
   }
 
-  async function logout() {
-    await fetch("/api/auth", { method: "DELETE" });
-    location.assign("/");
-  }
-
-  function command(c: string) {
-    // both sides are normalized, or য় and ড় never match
+  function command(raw: string) {
+    const c = raw.toLowerCase().normalize("NFC").replace(/[।.?!]/g, "").trim();
     const has = (...w: string[]) => w.some((x) => c.includes(x.normalize("NFC")));
-    if (has("next part", "next paragraph", "পরের অংশ")) playFrom(pos.current + 1);
-    else if (has("previous part", "previous paragraph", "আগের অংশ")) playFrom(pos.current - 1);
-    else if (has("next", "পরের", "পরবর্তী")) readPage(page + 1);
-    else if (has("previous", "আগের")) readPage(page - 1);
-    else if (has("pause", "বিরতি")) halt();
-    else if (has("resume", "continue", "চালিয়ে")) playFrom(pos.current);
-    else if (has("stop", "থাম")) { halt(); pos.current = 0; setAt(-1); }
-    else if (has("explain", "বুঝিয়ে")) ask("explain");
-    else if (has("summar", "সারাংশ")) ask("summary");
-    else if (has("log out", "logout", "লগআউট", "লগ আউট")) logout();
-    else if (has("help", "সাহায্য")) say(`আপনি বলতে পারেন: ${COMMANDS}`);
-    else if (has("camera", "ক্যামেরা")) { camera.current?.focus(); speak("ক্যামেরা খুলতে এন্টার চাপুন বা বোতামে ট্যাপ করুন"); }
-    else if (has("open", "খোল")) { picker.current?.focus(); speak("ফাইল খুলতে এন্টার চাপুন বা বোতামে ট্যাপ করুন"); }
-    else if (has("repeat", "আবার")) playFrom(pos.current);
-    else if (has("read", "পড়")) playFrom(0);
+    const all = files();
+    const name = c.replace(/(সেভ করো|সেভ কর|save|ডিলিট করো|ডিলিট|delete|মুছে দাও|মুছো|খোলো|খুলুন|খোল|open|ফাইলটা|ফাইল|নামে)/g, "").trim();
+    if (has("বাংলা মোড", "bangla mode")) { lang.current = "bn-BD"; say("বাংলা মোড চালু"); }
+    else if (has("ইংলিশ মোড", "english mode")) { lang.current = "en-US"; say("English mode on"); }
+    else if (has("তালিকা", "list")) say(Object.keys(all).join(", ") || "কোনো ফাইল সেভ করা নেই।");
+    else if (has("সেভ", "save")) {
+      if (!doc.current || !name) return say("আগে ছবি তুলুন, তারপর বলুন সেভ করো আর ফাইলের নাম।");
+      try { localStorage.setItem("files", JSON.stringify({ ...all, [name]: doc.current })); say(`${name} নামে সেভ হয়েছে।`); } catch { say("সেভ হয়নি।"); }
+    } else if (has("ডিলিট", "delete", "মুছ")) {
+      if (!all[name]) return say("এই নামে ফাইল নেই।");
+      delete all[name]; localStorage.setItem("files", JSON.stringify(all)); say(`${name} মুছে ফেলা হয়েছে।`);
+    } else if (has("খোল", "খুল", "open") && !has("ক্যামেরা", "camera")) { if (all[name]) show(all[name]); else say("এই নামে ফাইল নেই।"); }
+    else if (has("ছবি", "photo", "picture")) photo();
+    else if (has("ক্যামেরা", "camera")) camera();
+    else if (has("বুঝিয়ে", "explain")) ask("explain");
+    else if (has("সারাংশ", "summar")) ask("summary");
+    else if (has("থাম", "stop")) speechSynthesis.cancel();
+    else if (has("পাহারা", "guard")) { dispatchEvent(new Event("open-guard")); speak("পাহারা খোলা হলো। বড় বোতাম চেপে চালু করুন।"); }
+    else if (has("কণ্ঠ", "voice")) { style.current = (style.current + 1) % STYLES.length; say(`${STYLES[style.current].name}। আমি এভাবে পড়ব।`); }
+    else if (has("সাহায্য", "help")) say(`আপনি বলতে পারেন: ${COMMANDS}`);
+    else if (has("পড়", "read")) { const n = findNumber(c); if (doc.current) speak(split(doc.current).slice((n ?? 1) - 1).join(" ")); else say("আগে ছবি তুলুন।"); }
     else say("বুঝতে পারিনি। সাহায্য বলুন।");
   }
 
-  function listen() {
-    const w = window as any;
-    const SR = w.SpeechRecognition || w.webkitSpeechRecognition;
-    if (!SR) return say("এই ব্রাউজারে ভয়েস কমান্ড চলে না।");
-    halt();
-    const r = new SR();
-    r.lang = lang;
-    r.onresult = (e: any) => command(e.results[0][0].transcript.toLowerCase().normalize("NFC"));
-    r.onerror = () => say("শোনা যায়নি। আবার বলুন।");
-    r.onend = () => setListening(false);
-    setListening(true); r.start();
-  }
+  const down = () => {
+    held.current = false;
+    timer.current = setTimeout(() => {
+      held.current = true; speechSynthesis.cancel(); navigator.vibrate?.(200); setStatus("শুনছি, বলুন…");
+      hear(lang.current, setStatus, (t, error) => (t ? command(t) : say(error)));
+    }, HOLD);
+  };
+  const up = () => { clearTimeout(timer.current); if (!held.current) say(GUIDE); };
 
-  return (<>
-    <h1 className="status">রিডিং অ্যাসিস্ট্যান্ট</h1>
-    <div className="mic">
-      <button className={listening ? "primary live" : "primary"} disabled={listening} onClick={listen}>{listening ? "শুনছি" : "বলুন"}</button>
-      <div className="chips" role="group" aria-label="কমান্ডের ভাষা">
-        <button aria-pressed={lang === "bn-BD"} onClick={() => setLang("bn-BD")}>বাংলা</button>
-        <button aria-pressed={lang === "en-US"} onClick={() => setLang("en-US")}>English</button>
-        <button onClick={() => command("help")}>কী কী বলা যায়</button>
-      </div>
-    </div>
-    <div className="pick">
-      <label>ছবি তুলুন<input ref={camera} type="file" accept="image/*" capture="environment" onChange={(e) => { open(e.target.files?.[0]); e.target.value = ""; }} /></label>
-      <label>ফাইল বেছে নিন<input ref={picker} type="file" accept="image/*,application/pdf" onChange={(e) => { open(e.target.files?.[0]); e.target.value = ""; }} /></label>
-    </div>
+  return (<div className="hold" role="button" tabIndex={0} aria-label={GUIDE} onContextMenu={(e) => e.preventDefault()}
+    onPointerDown={down} onPointerUp={up} onPointerCancel={() => clearTimeout(timer.current)}
+    onKeyDown={(e) => e.key === " " && !e.repeat && down()} onKeyUp={(e) => e.key === " " && up()}>
+    <div className="orb">চেপে ধরুন</div>
     <p role="status" className="status">{status}</p>
-    {pages > 0 && <div className="row">
-      <button onClick={() => readPage(page - 1)}>আগের পৃষ্ঠা</button>
-      <label className="grow">পৃষ্ঠা {page} / {pages}<input type="number" min={1} max={pages} key={page} defaultValue={page}
-        onKeyDown={(e) => e.key === "Enter" && readPage(Number(e.currentTarget.value))} /></label>
-      <button onClick={() => readPage(page + 1)}>পরের পৃষ্ঠা</button>
-    </div>}
-    {text && <>
-      <div className="row">
-        <button onClick={() => ask("explain")}>সহজ করে বুঝিয়ে দিন</button>
-        <button onClick={() => ask("summary")}>সারাংশ বলুন</button>
-      </div>
-      <p className="text">{parts.map((p, i) => <span key={i} className={i === at ? "on" : ""} onClick={() => playFrom(i)}>{p}</span>)}</p>
-      <div className="player"><div className="row">
-        <button aria-label="আগের অংশ" onClick={() => playFrom(pos.current - 1)}>আগেরটা</button>
-        <button className="primary" onClick={() => playFrom(pos.current)}>পড়ুন</button>
-        <button onClick={halt}>বিরতি</button>
-        <button aria-label="পরের অংশ" onClick={() => playFrom(pos.current + 1)}>পরেরটা</button>
-      </div></div>
-    </>}
-  </>);
+    <video ref={video} muted playsInline />
+    {text && <p className="text">{text}</p>}
+  </div>);
 }

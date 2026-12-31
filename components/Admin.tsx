@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import Avatar from "./Avatar";
+import Teach from "./Teach";
 import AddSign from "./AddSign";
 import { SIGNS, SignDef } from "../lib/signs";
 
@@ -48,6 +49,7 @@ export default function Admin() {
           <button onClick={() => act({ action: "deleteSign", signId: x.signId }, "এই ইশারার যোগ করা সব তথ্য মুছবেন?")}>মুছুন</button>
         </span>
       </li>)}</ul>
+      <Teach reload={load} />
       <h3>নতুন ইশারা বা ভিডিও</h3>
       <select aria-label="যে ইশারা থেকে শুরু করবেন" value={base.id} onChange={(e) => setBase(SIGNS.find((s) => s.id === e.target.value)!)}>{SIGNS.map((s) => <option key={s.id} value={s.id}>{s.bn}</option>)}</select>
       <button onClick={() => video(base.id)}>“{base.bn}”-এ ভিডিও লিংক দিন</button>

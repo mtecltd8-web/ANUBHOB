@@ -2,7 +2,7 @@
 // shape: curl of thumb,index,middle,ring,pinky (0 open, 1 curved, 2 closed), "s" = spread.
 // These are APPROXIMATE ASL poses. A Deaf signer must review them.
 export type Hand = [number, number, number, string, number?, number?, number?];
-export type Frame = { r: Hand; l?: Hand };
+export type Frame = { r: Hand; l?: Hand; ms?: number };
 export type SignDef = { id: string; bn: string; words: string[]; frames: Frame[]; custom?: boolean; ask?: boolean };
 
 const H = (x: number, y: number, s: string, z = .35, p = 0, w = 0, q = 0): Hand => [x, y, z, s, p, w, q];
@@ -43,7 +43,7 @@ export const SIGNS: SignDef[] = [
   S("where","কোথায়","কোথায়|কই|where", f(H(-.35,1.3,POINT,.4,0,0,.35)), f(H(-.35,1.3,POINT,.4,0,0,-.35))),
   S("sick","অসুস্থ","অসুস্থ|sick", f(H(-.08,1.73,"00100s",.28,0,3.14),H(.05,1.1,"00100s",.28,0,3.14))),
   S("name","নাম","নাম|name", f(H(-.05,1.3,"20022",.45,1.4,0,-.8),H(.05,1.18,"20022",.4,1.4,0,.8)), f(H(-.05,1.21,"20022",.45,1.4,0,-.8),H(.05,1.18,"20022",.4,1.4,0,.8))),
-  S("how","কেমন আছেন","কেমন আছেন|কেমন আছো|how are you", f(H(-.12,1.15,"01111",.35,1.2,3.14),H(.12,1.15,"01111",.35,1.2,3.14)), f(H(-.2,1.2,FLAT,.4,1.3),H(.2,1.2,FLAT,.4,1.3))),
+  S("how","কেমন আছেন","কেমন আছেন|কেমন আছো|how are you", f(H(-.12,1.15,"01111",.35,1.2,3.14),H(.12,1.15,"01111",.35,1.2,3.14)), f(H(-.2,1.2,FLAT,.4,1.3),H(.2,1.2,FLAT,.4,1.3)), f(H(-.13,1.22,POINT,.58,1.5)), f(H(-.13,1.22,POINT,.58,1.5))),
   S("fine","ভালো আছি","ভালো আছি|ভালো|fine", f(H(-.08,1.15,OPEN,.25,0,1.57)), f(H(-.08,1.15,OPEN,.42,0,1.57))),
   S("come","আসো","আসো|আসুন|আসেন|come", f(H(-.3,1.25,POINT,.55,1.3),H(.3,1.25,POINT,.55,1.3)), f(H(-.14,1.28,POINT,.3,-.2),H(.14,1.28,POINT,.3,-.2))),
   S("happy","খুশি","খুশি|happy", f(H(-.08,1.05,FLAT,.25,0,0,-1.3)), f(H(-.08,1.3,FLAT,.3,0,0,-1.3))),
@@ -127,6 +127,12 @@ num(20, "বিশ|কুড়ি|twenty", R("00222s"), R("11222"));
 num(100, "একশ|একশো|hundred", R("20222"), R("01111"));
 // question signs raise the eyebrows
 for (const s of SIGNS) if (["where", "what", "how", "ask-name", "question", "time"].includes(s.id)) s.ask = true;
+
+// Banglish spellings, so typed Bangla in English letters is signed as words, not letters
+const BANGLISH: Record<string, string> = {
+  "ask-name": "tomar nam ki|tumar nam ki|apnar nam ki|tomar name ki", how: "kemon acho|kemon achen|kmn aso|kemon aso", fine: "valo achi|bhalo achi", me: "ami", my: "amar", name: "nam", thanks: "dhonnobad", hello: "salam|assalamu alaikum", yes: "ha|hae|ji", no: "na", water: "pani", help: "sahajjo|help koro", good: "valo|bhalo", bad: "kharap", eat: "khabo|khao", home: "basha|bari", where: "kothay", what: "ki", toilet: "bathroom jabo",
+};
+for (const [id, names] of Object.entries(BANGLISH)) SIGNS.find((s) => s.id === id)?.words.push(...names.split("|"));
 
 const toAscii = (t: string) => t.replace(/[০-৯]/g, (d) => String("০১২৩৪৫৬৭৮৯".indexOf(d)));
 

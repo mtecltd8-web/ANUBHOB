@@ -1,17 +1,18 @@
 "use client";
 import { useEffect, useState } from "react";
-import { LayoutDashboard, MessagesSquare, GraduationCap, Camera, BookOpen, ScanText, Settings, Menu, X, PanelLeft, Shield, Bell, Search, Sun, Moon } from "lucide-react";
+import { LayoutDashboard, MessagesSquare, GraduationCap, Camera, BookOpen, ScanText, Settings, Menu, X, PanelLeft, Shield, Bell, Search, Sun, Moon, ShieldAlert } from "lucide-react";
 import Signs from "./Signs";
 import Reader from "./Reader";
+import Guard, { unlockSound } from "./Guard";
 import Logout from "./Logout";
 
-const DEAF = [["home", "ড্যাশবোর্ড", LayoutDashboard], ["talk", "কথোপকথন", MessagesSquare], ["learn", "শিখুন", GraduationCap], ["practice", "অনুশীলন", Camera], ["words", "অভিধান", BookOpen], ["settings", "সেটিংস", Settings]] as const;
-const BLIND = [["home", "ড্যাশবোর্ড", LayoutDashboard], ["read", "পড়ুন", ScanText], ["settings", "সেটিংস", Settings]] as const;
+const DEAF = [["home", "ড্যাশবোর্ড", LayoutDashboard], ["talk", "কথোপকথন", MessagesSquare], ["learn", "শিখুন", GraduationCap], ["practice", "অনুশীলন", Camera], ["words", "অভিধান", BookOpen], ["guard", "পাহারা", ShieldAlert], ["settings", "সেটিংস", Settings]] as const;
+const BLIND = [["home", "ড্যাশবোর্ড", LayoutDashboard], ["read", "পড়ুন", ScanText], ["guard", "পাহারা", ShieldAlert], ["settings", "সেটিংস", Settings]] as const;
 type Data = { weeks: number[]; scores: { signId: string; score: number }[]; docs: { doc: string; page: number }[] };
 
 export default function Shell({ name, id, blind, admin, features }: { name: string; id: string; blind: boolean; admin: boolean; features: Record<string, boolean> }) {
   const nav = (blind ? BLIND : DEAF).filter((n) => features[n[0]] !== false);
-  const [view, setView] = useState<string>(blind ? "read" : "home");
+  const [view, setView] = useState<string>(blind ? "read" : "talk");
   const [small, setSmall] = useState(false);
   const [drawer, setDrawer] = useState(false);
   const [light, setLight] = useState(false);
@@ -30,6 +31,13 @@ export default function Shell({ name, id, blind, admin, features }: { name: stri
     const get = (u: string): Promise<any> => fetch(u).then((r) => (r.ok ? r.json() : {})).catch(() => ({}));
     Promise.all([get("/api/progress"), get("/api/history")]).then(([p, h]) => setData({ weeks: p.weeks ?? [], scores: p.scores ?? [], docs: h.docs ?? [] }));
   }, [view]);
+
+  // sound must be unlocked by a touch; the voice command "পাহারা" opens the guard
+  useEffect(() => {
+        const open = () => setView("guard");
+    addEventListener("pointerdown", unlockSound); addEventListener("open-guard", open);
+    return () => { removeEventListener("pointerdown", unlockSound); removeEventListener("open-guard", open); };
+  }, [blind]);
 
   const go = (v: string) => { setView(v); setDrawer(false); };
   const theme = () => { setLight(!light); try { localStorage.setItem("theme", light ? "dark" : "light"); } catch {} };
@@ -58,15 +66,16 @@ export default function Shell({ name, id, blind, admin, features }: { name: stri
       <main key={title}>
         <h2>{view === "home" ? `স্বাগতম, ${name}` : title}</h2>
         {view === "home" && (!data ? <div className="skeleton" /> : <>
+          <div className="row">{nav.slice(1, -1).filter((n) => n[0] !== "words").map(([v, label, Icon]) => <button key={v} onClick={() => go(v)}><Icon size={17} /> {label}</button>)}</div>
           <dl className="stats">{stats.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
-          <div className="row">{nav.slice(1, -1).map(([v, label, Icon]) => <button key={v} onClick={() => go(v)}><Icon size={17} /> {label}</button>)}</div>
           <h3>সাম্প্রতিক কাজ</h3>
           <ul className="activity">{(blind ? data.docs.map((d) => [d.doc.replace(/:\d+$/, ""), `পৃষ্ঠা ${d.page}`]) : data.scores.map((s) => [s.signId.replace(/^(letter|num)-/, "").toUpperCase(), `স্কোর ${s.score}`])).map(([a, b], i) => <li key={i}><span>{a}</span><span className="soft">{b}</span></li>)}</ul>
           {!(blind ? data.docs : data.scores).length && <p className="soft">এখনো কিছু নেই। উপরের যেকোনো বোতাম দিয়ে শুরু করুন।</p>}
         </>)}
-        {view === "settings" && <div className="card"><p>নাম: {name}</p><p>প্রোফাইল: {blind ? "দৃষ্টি প্রতিবন্ধী" : "শ্রবণ প্রতিবন্ধী"}</p><p className="soft">অ্যাকাউন্ট ID: {id}</p><div className="row"><button onClick={theme}>{light ? "ডার্ক থিম" : "লাইট থিম"}</button><Logout /></div></div>}
+        {view === "settings" && <div className="card"><p>নাম: {name}</p><p>প্রোফাইল: {blind ? "দৃষ্টি প্রতিবন্ধী" : "শ্রবণ প্রতিবন্ধী"}</p><p className="soft">অ্যাকাউন্ট ID: {id}</p><p><button onClick={async () => { const r = await fetch("/api/auth", { method: "PATCH", body: JSON.stringify({ profile: blind ? "deaf" : "blind" }) }); if (r.ok) location.reload(); }}>{blind ? "শ্রবণ প্রতিবন্ধী মোডে যান" : "দৃষ্টি প্রতিবন্ধী মোডে যান"}</button></p><div className="row"><button onClick={theme}>{light ? "ডার্ক থিম" : "লাইট থিম"}</button><Logout /></div></div>}
       </main>
-      <div className="content" hidden={view === "home" || view === "settings"}>
+      {view === "guard" && <div className="content reader"><Guard /></div>}
+      <div className="content" hidden={view === "home" || view === "settings" || view === "guard"}>
         {blind ? <div className="reader"><Reader /></div> : <Signs tab={view} search={search} camera={features.practice} />}
       </div>
     </div>

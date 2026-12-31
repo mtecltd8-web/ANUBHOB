@@ -103,7 +103,7 @@ td:last-child{text-align:right}
 @keyframes pulse{to{transform:scale(1.25);opacity:0}}
 @media(max-width:52rem){
   .hero,.work{grid-template-columns:1fr;gap:1.5rem}
-  .side{top:0;z-index:2;background:var(--paper);padding-top:.4rem}
+  .side,.content .side{position:static}
   .side .stage-view{height:36vh;aspect-ratio:auto}
   .hero .stage-view{aspect-ratio:5/4}
 }
@@ -148,5 +148,38 @@ main{animation:rise .25s}
  .small aside b,.small nav span{display:inline}
  .mobile{display:grid}.desktop{display:none}
  .main>header,main,.content{padding-left:1rem;padding-right:1rem}
- .content .side{top:4.2rem}
 }
+.intro{display:block;width:100%;height:33rem;object-fit:cover;object-position:top;border-radius:1.25rem;background:#4a4d55}
+@media(max-width:52rem){.intro{height:45vh}}
+.guard{width:100%;min-height:9rem;font-size:1.6rem}
+.danger{font:700 1.6rem var(--display);text-align:center}
+.danger:not(:empty){background:#c1121f;color:#fff;border-radius:1rem;padding:1rem}
+.lens{position:relative;border-radius:1rem;overflow:hidden;background:#000;min-height:8rem}
+.lens video,.lens canvas{display:block;width:100%}.lens canvas{position:absolute;inset:0;height:100%}
+.lens.live::after{content:"";position:absolute;left:0;right:0;height:3px;background:var(--mark);box-shadow:0 0 18px 4px var(--mark);animation:scan 3s ease-in-out infinite alternate}
+@keyframes scan{from{top:4%}to{top:96%}}
+.meter{height:.6rem;margin:1rem 0}.meter span{width:0}
+.guard.mute{min-height:5rem;background:#c1121f;color:#fff;border-color:#c1121f}
+.danger:not(:empty){animation:throb 1s ease-in-out infinite alternate}
+@keyframes throb{to{box-shadow:0 0 0 .5rem #c1121f55}}
+.stats div,.grid button,.activity li{animation:rise .35s ease-out backwards}
+.stats div:nth-child(2){animation-delay:.06s}.stats div:nth-child(3){animation-delay:.12s}
+.stats div,.pick label{transition:transform .2s,border-color .2s}.stats div:hover,.pick label:hover{transform:translateY(-2px)}
+.main,.content,.panel,.side{min-width:0}body{overflow-x:hidden}
+.chat{background:var(--surface);border:1px solid var(--line);border-radius:1rem;padding:.75rem;margin-bottom:1rem}
+.chat .log{max-height:16rem;overflow-y:auto;margin:0}.log small{display:block;opacity:.75}.chat textarea,.row>input{margin:0;min-width:0}
+.turn{margin:.3rem 0;color:var(--mark);min-height:1.4rem}
+.cam{position:relative;width:min(100%,22rem);border-radius:1rem;overflow:hidden;background:#000;margin:.6rem 0}
+.cam video,.cam canvas{display:block;width:100%;transform:scaleX(-1)}.cam canvas{position:absolute;inset:0;aspect-ratio:auto}
+.cam p{position:absolute;left:0;right:0;bottom:0;margin:0;padding:.2rem .5rem;background:#000b;color:#fff;font-size:.85rem}
+.hold{user-select:none;-webkit-user-select:none;touch-action:none;min-height:75vh;text-align:center;cursor:pointer}
+.orb{width:14rem;height:14rem;margin:2rem auto;border-radius:50%;background:var(--navy);color:var(--on-navy);display:grid;place-items:center;font:700 1.7rem var(--display)}
+.hold:active .orb{transform:scale(1.12);transition:transform 3s linear}.hold video{max-width:100%;max-height:40vh}
+.flash{position:fixed;inset:0;pointer-events:none;z-index:30;border:1.2rem solid #e00;animation:throb2 .4s infinite alternate}@keyframes throb2{to{opacity:.2;background:#e004}}
+.wrap>.hero{min-width:0}
+@media(max-width:52rem){
+ .hero,.work{grid-template-columns:minmax(0,1fr)}
+ .side .stage-view{height:auto;aspect-ratio:1/1;max-height:55vh}
+ .cam{position:fixed;right:.6rem;bottom:.6rem;width:10rem;z-index:12;box-shadow:0 6px 20px #0008}
+}
+@media(max-width:52rem){.content{padding-bottom:9rem}}

@@ -1,12 +1,15 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
+import { hear, sayText } from "../lib/voice";
+import SignCam from "./SignCam";
+import { GESTURES } from "../lib/recognize";
 import Practice, { SignData } from "./Practice";
 import Avatar, { FRAME_MS } from "./Avatar";
 import Lessons from "./Lessons";
 import AddSign from "./AddSign";
 import { SIGNS, translate as toSigns, SignDef } from "../lib/signs";
 
-const REPLIES = ["হ্যাঁ", "না", "ধন্যবাদ", "বুঝতে পারিনি", "আবার বলুন", "আমার সাহায্য দরকার"];
+const REPLIES = ["ভালো আছি", "আপনি কেমন আছেন", "হ্যাঁ", "না", "ধন্যবাদ", "বুঝতে পারিনি", "আবার বলুন", "আমার সাহায্য দরকার"];
 const KINDS = [["word", "শব্দ"], ["letter-", "বর্ণ"], ["num-", "সংখ্যা"]] as const;
 const kindOf = (id: string) => (id.startsWith("letter-") ? "letter-" : id.startsWith("num-") ? "num-" : "word");
 
@@ -44,15 +47,24 @@ export default function Signs({ tab, search, camera }: { tab: string; search: st
   const sign = all.find((x) => x.id === current);
   useEffect(() => {
     if (step >= queue.length - 1) return;
-    const time = Math.max(current?.startsWith("letter-") ? 900 : 2400, (sign?.frames.length ?? 1) * FRAME_MS);
+    const time = Math.max(current?.startsWith("letter-") ? 900 : 2400, (sign?.frames.length ?? 1) * (sign?.frames[0]?.ms ?? FRAME_MS));
     const t = setTimeout(() => setStep(step + 1), time);
     return () => clearTimeout(t);
   }, [step, queue, run]);
 
+  // a clip in public/signs replaces the avatar for that sign
+  const [clip, setClip] = useState("");
+  useEffect(() => {
+    let old = false;
+    setClip("");
+    if (current) fetch(`/signs/${current}.mp4`, { method: "HEAD" }).then((r) => { if (!old && r.ok) setClip(`/signs/${current}.mp4`); }).catch(() => {});
+    return () => { old = true; };
+  }, [current]);
+
   const find = (id: string) => data.find((d) => d.signId === id);
   const play = (ids: string[], quiz = false) => { setQueue(ids); setStep(0); setRun((n) => n + 1); setHidden(quiz); };
 
-  useEffect(() => { setUseCamera(false); setNote(""); speechSynthesis.cancel(); play(tab === "practice" ? [target] : []); }, [tab]);
+  useEffect(() => { setUseCamera(camera && tab === "talk"); setNote(""); speechSynthesis.cancel(); play(tab === "practice" ? [target] : []); }, [tab]);
   useEffect(() => setQ(search), [search]);
 
   function translate(t: string) {
@@ -64,23 +76,15 @@ export default function Signs({ tab, search, camera }: { tab: string; search: st
   }
 
   function listen() {
-    const w = window as any;
-    const SR = w.SpeechRecognition || w.webkitSpeechRecognition;
-    if (!SR) return setNote("এই ব্রাউজারে ভয়েস চলে না। লিখে দিন।");
-    speechSynthesis.cancel();
-    const r = new SR();
-    r.lang = "bn-BD";
-    r.onresult = (e: any) => { const t = e.results[0][0].transcript; setHeard(t); translate(t); };
-    r.onerror = () => setNote("শোনা যায়নি। আবার চেষ্টা করুন।");
-    r.onend = () => setNote((n) => (n === "শুনছি…" ? "" : n));
-    setNote("শুনছি…"); r.start();
+    setNote("শুনছি… এখন বলুন");
+    hear("bn-BD", setHeard, (t, error) => { setNote(error); if (t) { setHeard(t); translate(t); setNote("এখন আপনার পালা 🧏"); } });
   }
 
   function send(t: string) {
     if (!t.trim()) return;
-    speechSynthesis.cancel();
-    const u = new SpeechSynthesisUtterance(t); u.lang = "bn-BD"; speechSynthesis.speak(u);
-    setLog((l) => [...l, { mine: true, text: t }]); setReply(""); setNote("");
+    setNote("");
+    sayText(t, () => setNote("এই ডিভাইসে বাংলা কণ্ঠ নেই। ফোনের Text-to-speech সেটিংস থেকে বাংলা নামিয়ে নিন।"));
+    setLog((l) => [...l, { mine: true, text: t }]); setReply("");
     play(toSigns(t, all).ids);
   }
 
@@ -96,7 +100,8 @@ export default function Signs({ tab, search, camera }: { tab: string; search: st
   return (<>
     <div className="work">
       <div className="side">
-        <Avatar frames={sign?.frames} ask={sign?.ask} beat={`${run}-${step}`} />
+        <div hidden={!!clip}><Avatar frames={sign?.frames} ask={sign?.ask} beat={`${run}-${step}`} /></div>
+        {clip && <video key={`${clip}-${run}-${step}`} className="intro" src={clip} autoPlay muted playsInline />}
         <div className="progressline"><span style={{ width: queue.length ? `${((step + 1) / queue.length) * 100}%` : 0 }} /></div>
         <div className="now" aria-live="polite">
           <strong key={`${run}-${step}`}>{hidden ? "?" : sign?.bn ?? ""}</strong>
@@ -108,26 +113,22 @@ export default function Signs({ tab, search, camera }: { tab: string; search: st
 
       <div className="panel" key={tab}>
         {tab === "talk" && <>
-          <section className="block">
-            <h2>সামনের জন বলছেন</h2>
-            <textarea aria-label="সামনের জনের কথা" placeholder="এখানে লিখুন, বা মাইক চাপুন" value={heard} onChange={(e) => setHeard(e.target.value)} />
-            <div className="row">
-              <button className="primary" onClick={listen}>মাইকে বলুন</button>
-              <button onClick={() => translate(heard)}>ইশারায় দেখান</button>
-            </div>
-            <p role="status">{note}</p>
-          </section>
-          <section className="block">
-            <h2>আপনার উত্তর</h2>
-            <div className="chips">{REPLIES.map((r) => <button key={r} onClick={() => send(r)}>{r}</button>)}</div>
-            <textarea aria-label="আপনার উত্তর" placeholder="উত্তর লিখুন" value={reply} onChange={(e) => setReply(e.target.value)} />
-            <div className="row">
-              <button className="primary" onClick={() => send(reply)}>বলে শোনান</button>
-              {camera && <button onClick={() => setUseCamera(!useCamera)}>{useCamera ? "ক্যামেরা বন্ধ করুন" : "ইশারায় উত্তর দিন"}</button>}
-            </div>
-            {useCamera && <Practice signs={data} names={names} reload={load} onRecognize={(w) => setReply((r) => `${r} ${w}`.trim())} />}
-          </section>
-          {log.length > 0 && <ul className="log" aria-live="polite">{log.map((l, i) => <li key={i} className={l.mine ? "mine" : ""}>{l.text}</li>)}</ul>}
+          <div className="chat">
+            <ul className="log" aria-live="polite">
+              {!log.length && <li>কথা শুরু করুন। সামনের জন মাইকে বলবেন, আপনি ইশারা বা বোতামে উত্তর দেবেন।</li>}
+              {log.map((l, i) => <li key={i} className={l.mine ? "mine" : ""} ref={i === log.length - 1 ? (el) => el?.scrollIntoView({ block: "nearest" }) : undefined}><small>{l.mine ? "🧏 আপনি" : "🗣 সামনের জন"}</small>{l.text}</li>)}
+            </ul>
+            <p role="status" className="turn">{note}</p>
+            <div className="row"><textarea className="grow" rows={1} aria-label="সামনের জনের কথা" placeholder="সামনের জন: লিখুন বা মাইক চাপুন" value={heard} onChange={(e) => setHeard(e.target.value)} />
+              <button className="primary" aria-label="মাইকে বলুন" onClick={listen}>🎤</button><button onClick={() => translate(heard)}>ইশারা</button></div>
+          </div>
+          <h3>আপনার উত্তর</h3>
+          <div className="chips">{REPLIES.map((r) => <button key={r} onClick={() => send(r)}>{r}</button>)}</div>
+          <div className="row"><input className="grow" aria-label="আপনার উত্তর" placeholder="উত্তর লিখুন বা ইশারা করুন" value={reply} onChange={(e) => setReply(e.target.value)} />
+            <button className="primary" onClick={() => send(reply)}>🔊 শোনান</button></div>
+          {camera && <><button onClick={() => setUseCamera(!useCamera)}>{useCamera ? "ক্যামেরা বন্ধ করুন" : "📷 ইশারায় উত্তর দিন"}</button>
+            {useCamera && <><p className="soft"><small>{Object.values(GESTURES).map(([i, w]) => `${i} ${w}`).join("  ·  ")}<br />এগুলো অ্যাপের দ্রুত ভঙ্গি। হাত এক সেকেন্ড স্থির রাখুন।</small></p>
+              <SignCam onWord={(w) => setReply((r) => `${r} ${w}`.trim())} /></>}</>}
         </>}
 
         {tab === "learn" && <Lessons names={names} show={(id, quiz) => play([id], quiz)} />}

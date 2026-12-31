@@ -20,6 +20,13 @@ export const User = mongoose.models.User || mongoose.model("User", new mongoose.
   admin: Boolean,
 }, { timestamps: true }));
 
+// counts attempts per key per hour; stored in the database so it also holds on serverless
+export async function limited(key: string, max: number) {
+  await connect();
+  const row = await Usage.findOneAndUpdate({ key: `${key}:${Math.floor(Date.now() / 3600000)}` }, { $inc: { count: 1 } }, { upsert: true, returnDocument: "after" });
+  return row.count > max;
+}
+
 function secret() {
   const s = process.env.JWT_SECRET;
   if (!s || s.length < 32) throw new Error("JWT_SECRET must be 32+ characters");
@@ -58,7 +65,7 @@ export const Sign = mongoose.models.Sign || mongoose.model("Sign", new mongoose.
 }));
 export const Practice = mongoose.models.Practice || mongoose.model("Practice", new mongoose.Schema({
   userId: String, signId: String, score: Number,
-}, { timestamps: true, collection: "practice" }));
+}, { timestamps: true, collection: "practice" }).index({ userId: 1, createdAt: -1 }));
 export const Progress = mongoose.models.Progress || mongoose.model("Progress", new mongoose.Schema({
   userId: { type: String, unique: true }, weeks: [Number],
 }));

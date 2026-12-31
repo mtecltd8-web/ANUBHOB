@@ -8,7 +8,7 @@ const schema = z.object({
   signId: z.string().regex(/^[a-z0-9_-]{1,40}$/),
   bn: z.string().min(1).max(80).optional(),
   words: z.array(z.string().min(1).max(60)).max(20).optional(),
-  frames: z.array(z.object({ r: hand, l: hand.nullish() })).min(1).max(30).optional(),
+  frames: z.array(z.object({ r: hand, l: hand.nullish(), ms: z.number().min(100).max(2000).optional() })).min(1).max(30).optional(),
   sample: z.array(z.number().finite()).length(63).optional(),
   videoUrl: z.string().url().startsWith("https://").optional(),
 });

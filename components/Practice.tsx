@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import { gesture, GESTURES } from "../lib/recognize";
 
 export type SignData = { signId: string; videoUrl?: string; samples?: number[][] };
 
@@ -57,8 +58,12 @@ export default function Practice({ signs, names, target, admin, reload, onRecogn
   async function recognize() {
     const now = capture();
     if (!now) return;
+    // gestures work without any recorded sample
     const ranked = signs.flatMap((s) => (s.samples ?? []).map((x) => ({ id: s.signId, d: distance(now, x) }))).sort((a, b) => a.d - b.d);
-    if (!ranked.length) return setMsg("ইশারা চেনার নমুনা এখনো যোগ করা হয়নি।");
+    if (!ranked.length) {
+      const key = gesture(model.current.detectForVideo(video.current, performance.now()).landmarks[0] ?? []);
+      return setMsg(key ? `চেনা গেছে: ${GESTURES[key][1]}` : "ভঙ্গি চেনা যায়নি। এই ইশারার স্কোর দিতে অ্যাডমিনের নমুনা লাগবে।");
+    }
     const own = target ? ranked.find((r) => r.id === target) : undefined;
     const score = own ? Math.max(0, Math.round((1 - own.d * 2) * 100)) : null;
     const best = ranked[0].d < 0.25 ? names[ranked[0].id] : "";

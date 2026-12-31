@@ -9,10 +9,9 @@ export default function Home() {
   const [mode, setMode] = useState<"login" | "register">("login");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [i, setI] = useState(0);
 
+  const [i, setI] = useState(0);
   useEffect(() => {
-    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const t = setInterval(() => setI((n) => (n + 1) % SHOW.length), 2800);
     return () => clearInterval(t);
   }, []);
@@ -29,6 +28,13 @@ export default function Home() {
     setBusy(false);
   }
 
+  async function demo(profile: string) {
+    setBusy(true);
+    const r = await fetch("/api/auth", { method: "POST", body: JSON.stringify({ mode: "demo", profile }) }).catch(() => null);
+    if (r?.ok) return location.assign("/dashboard");
+    setError("ডেমো চালু হয়নি। আবার চেষ্টা করুন।"); setBusy(false);
+  }
+
   return (<div className="page"><div className="wrap">
     <header className="top"><span className="brand"><i />অনুভব</span></header>
     <main className="hero">
@@ -40,6 +46,8 @@ export default function Home() {
       </div>
       <section className="card" aria-label={mode === "login" ? "লগইন" : "নতুন অ্যাকাউন্ট"}>
         <h2>{mode === "login" ? "আপনার অ্যাকাউন্টে ঢুকুন" : "নতুন অ্যাকাউন্ট খুলুন"}</h2>
+        <p>বিচারকদের জন্য, অ্যাকাউন্ট ছাড়াই দেখুন:</p>
+        <div className="choices"><button className="primary" disabled={busy} onClick={() => demo("deaf")}>🧏 বধির ডেমো</button><button className="primary" disabled={busy} onClick={() => demo("blind")}>🦯 অন্ধ ডেমো</button></div>
         <form onSubmit={submit}>
           {mode === "register" && <>
             <label>নাম<input name="name" autoComplete="name" required /></label>

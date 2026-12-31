@@ -1,10 +1,11 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import type { Frame, Hand } from "../lib/signs";
+import { makeRig } from "../lib/rig";
 
 export const FRAME_MS = 600;
 
-export default function Avatar({ frames, ask, beat }: { frames?: Frame[]; ask?: boolean; beat?: unknown }) {
+export default function Avatar({ frames, ask, beat, loop: repeat }: { frames?: Frame[]; ask?: boolean; beat?: unknown; loop?: boolean }) {
   const box = useRef<HTMLDivElement>(null);
   const cur = useRef<{ frames?: Frame[]; ask?: boolean; t: number }>({ t: 0 });
   const [err, setErr] = useState("");
@@ -31,7 +32,6 @@ export default function Avatar({ frames, ask, beat }: { frames?: Frame[]; ask?: 
       const mesh = (g: any, m: any, x = 0, y = 0, z = 0, p: any = scene) => { const o = new T.Mesh(g, m); o.position.set(x, y, z); p.add(o); return o; };
       const ball = (r: number) => new T.SphereGeometry(r, 28, 20);
       const blob = (r: number, m: any, x: number, y: number, z: number, sx: number, sy: number, sz: number, p: any = scene) => { const o = mesh(ball(r), m, x, y, z, p); o.scale.set(sx, sy, sz); return o; };
-      const bar = (r: number, len: number, m: any, x: number, y: number, z: number, tilt = 0) => { const o = mesh(new T.CapsuleGeometry(r, len, 4, 10), m, x, y, z); o.rotation.z = tilt; return o; };
 
       // torso: a turned profile, flattened front to back
       const profile = [[.205, .62], [.19, .8], [.215, 1.02], [.25, 1.18], [.268, 1.28], [.245, 1.34], [.17, 1.39], [.07, 1.425]].map(([r, y]) => new T.Vector2(r, y));
@@ -126,9 +126,22 @@ export default function Avatar({ frames, ask, beat }: { frames?: Frame[]; ask?: 
       const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
       let brow = 0;
 
+      // if public/avatar.glb exists, that character replaces the built-in one
+      let rig: ((s: number, v: number[]) => void) | null = null;
+      fetch("/avatar.glb", { method: "HEAD" }).then(async (r) => {
+        if (!r.ok || dead) return;
+        const { GLTFLoader } = await import("three/examples/jsm/loaders/GLTFLoader.js");
+        const gltf = await new GLTFLoader().loadAsync("/avatar.glb");
+        const made = dead ? null : makeRig(T, gltf.scene);
+        if (!made) return;
+        scene.children.forEach((o: any) => { if (!o.isLight) o.visible = false; });
+        gltf.scene.traverse((o: any) => { o.frustumCulled = false; });
+        scene.add(gltf.scene); rig = made;
+      }).catch(() => {});
+
       const draw = (now: number) => {
         const { frames: fr, ask, t } = cur.current;
-        const f = fr?.length ? fr[Math.floor((now - t) / FRAME_MS) % fr.length] : null;
+        const f = fr?.length && (repeat || now - t < Math.max(2400, fr.length * (fr[0].ms ?? FRAME_MS))) ? fr[Math.floor((now - t) / (fr[0].ms ?? FRAME_MS)) % fr.length] : null;
         for (const a of arms) {
           const goal = vec((a.s < 0 ? f?.r : f?.l) ?? rest(a.s));
           const v = (a.v = a.v ? a.v.map((x, i) => x + (goal[i] - x) * .14) : goal);
@@ -137,6 +150,7 @@ export default function Avatar({ frames, ask, beat }: { frames?: Frame[]; ask?: 
           const mid = elbow.clone().lerp(wrist, .28);
           stretch(a.upper, a.shoulder, elbow); stretch(a.sleeve, elbow, mid); stretch(a.lower, mid, wrist); a.elbow.position.copy(elbow);
           stretch(a.cuff, elbow.clone().lerp(wrist, .24), elbow.clone().lerp(wrist, .34));
+          rig?.(a.s, v);
           a.hand.position.copy(wrist); a.hand.rotation.set(v[8], v[9], v[10]);
           a.fingers.forEach((joints, i) => joints.forEach((j, k) => {
             const c = v[3 + i];
