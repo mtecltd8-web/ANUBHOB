@@ -5,10 +5,16 @@ import { makeRig } from "../lib/rig";
 
 export const FRAME_MS = 600;
 
-export default function Avatar({ frames, ask, beat }: { frames?: Frame[]; ask?: boolean; beat?: unknown }) {
+export default function Avatar({ frames, ask, beat, loop: repeat }: { frames?: Frame[]; ask?: boolean; beat?: unknown; loop?: boolean }) {
   const box = useRef<HTMLDivElement>(null);
   const cur = useRef<{ frames?: Frame[]; ask?: boolean; t: number }>({ t: 0 });
   const [err, setErr] = useState("");
+  const [look, setLook] = useState("shirt");
+  useEffect(() => {
+    const load = () => { try { setLook(localStorage.getItem("avatar") ?? "shirt"); } catch {} };
+    load(); addEventListener("avatar-look", load);
+    return () => removeEventListener("avatar-look", load);
+  }, []);
   // beat restarts the movement when the same sign is played again
   useEffect(() => { cur.current = { frames, ask, t: performance.now() }; }, [frames, ask, beat]);
 
@@ -22,17 +28,19 @@ export default function Avatar({ frames, ask, beat }: { frames?: Frame[]; ask?: 
       renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
       el.appendChild(renderer.domElement);
       const scene = new T.Scene(), camera = new T.PerspectiveCamera(32, 1, .1, 20);
-      camera.position.set(0, 1.38, 2.75); camera.lookAt(0, 1.33, 0);
+      camera.position.set(0, 1.4, 2.55); camera.lookAt(0, 1.34, 0);
       scene.add(new T.HemisphereLight(0xffffff, 0x8a8f9c, 1.9));
       const sun = new T.DirectionalLight(0xfff4e8, 1.4); sun.position.set(1, 2, 3); scene.add(sun);
 
       const mat = (c: number, rough = .7) => new T.MeshStandardMaterial({ color: c, roughness: rough, side: T.DoubleSide });
-      const skin = mat(0xdfa57d, .6), navy = mat(0x1c2a5e, .85), navyDark = mat(0x17224d, .85), white = mat(0xf4f3f0),
-        hair = mat(0x17120f, .55), lip = mat(0xa8584c), eyeWhite = mat(0xfbfaf8, .35), iris = mat(0x2b1a10, .25), button = mat(0xe8e6e0, .4), black = mat(0x141418, .5), steel = mat(0xb9bdc4, .3);
+      // three looks: colours of jacket, its edge, inner shirt and hair
+      const woman = look === "woman";
+      const [coat, edge, inner, locks] = woman ? [0x1c1d22, 0x131418, 0xf4f3f0, 0x8a6238] : look === "blazer" ? [0x8b9097, 0x767b83, 0x1d2540, 0x3a2c22] : [0x1c2a5e, 0x17224d, 0xf4f3f0, 0x17120f];
+      const skin = mat(0xdfa57d, .6), navy = mat(coat, .85), navyDark = mat(edge, .85), white = mat(inner),
+        hair = mat(locks, .55), lip = mat(0xa8584c), eyeWhite = mat(0xfbfaf8, .35), iris = mat(0x2b1a10, .25), button = mat(0xe8e6e0, .4), black = mat(0x141418, .5), steel = mat(0xb9bdc4, .3);
       const mesh = (g: any, m: any, x = 0, y = 0, z = 0, p: any = scene) => { const o = new T.Mesh(g, m); o.position.set(x, y, z); p.add(o); return o; };
       const ball = (r: number) => new T.SphereGeometry(r, 28, 20);
       const blob = (r: number, m: any, x: number, y: number, z: number, sx: number, sy: number, sz: number, p: any = scene) => { const o = mesh(ball(r), m, x, y, z, p); o.scale.set(sx, sy, sz); return o; };
-      const bar = (r: number, len: number, m: any, x: number, y: number, z: number, tilt = 0) => { const o = mesh(new T.CapsuleGeometry(r, len, 4, 10), m, x, y, z); o.rotation.z = tilt; return o; };
 
       // torso: a turned profile, flattened front to back
       const profile = [[.205, .62], [.19, .8], [.215, 1.02], [.25, 1.18], [.268, 1.28], [.245, 1.34], [.17, 1.39], [.07, 1.425]].map(([r, y]) => new T.Vector2(r, y));
@@ -77,10 +85,11 @@ export default function Avatar({ frames, ask, beat }: { frames?: Frame[]; ask?: 
       const head = new T.Group(); head.position.set(0, 1.615, -.02); scene.add(head);
       blob(.14, skin, 0, .012, 0, .93, 1.05, .95, head);
       blob(.098, skin, 0, -.062, .026, 1, .9, .95, head); // jaw and chin
+      const eyes: { o: any; y: number }[] = [];
       for (const s of [-1, 1]) {
         blob(.03, skin, s * .132, 0, -.01, .55, 1.1, .8, head);
-        blob(.022, eyeWhite, s * .05, .022, .12, 1.25, .8, .55, head);
-        blob(.0115, iris, s * .05, .022, .132, 1, 1, .5, head);
+        eyes.push({ o: blob(.022, eyeWhite, s * .05, .022, .12, 1.25, .8, .55, head), y: .8 });
+        eyes.push({ o: blob(.0115, iris, s * .05, .022, .132, 1, 1, .5, head), y: 1 });
         blob(.0035, eyeWhite, s * .05 + .004, .027, .1385, 1, 1, .5, head);
       }
       const brows = [-1, 1].map((s) => { const b = mesh(new T.CapsuleGeometry(.0075, .045, 4, 8), hair, s * .052, .058, .133, head); b.rotation.z = Math.PI / 2 - s * .08; return b; });
@@ -93,6 +102,8 @@ export default function Avatar({ frames, ask, beat }: { frames?: Frame[]; ask?: 
         [-.085, .135, .055, 1.2, .7, 1, .5], [-.03, .165, .07, 1.5, .75, 1, .25], [.04, .17, .06, 1.4, .8, 1, -.15], [.095, .135, .045, 1, .9, 1, -.6],
         [-.11, .095, .02, .75, 1.1, 1, .2], [.115, .09, .015, .75, 1.1, 1, -.2], [0, .18, -.01, 1.9, .7, 1.6, 0],
       ]) blob(.05, hair, x, y, z, sx, sy, sz, head).rotation.z = r;
+
+      if (woman) { blob(.075, hair, 0, .07, -.15, 1, 1, .9, head); blob(.09, hair, 0, .165, .02, 1.5, .45, 1.4, head); }
 
       // arms and hands
       const up = new T.Vector3(0, 1, 0);
@@ -122,7 +133,8 @@ export default function Avatar({ frames, ask, beat }: { frames?: Frame[]; ask?: 
         };
       };
       const arms = [makeArm(-1), makeArm(1)];
-      const rest = (s: number): Hand => [s * .34, .82, .1, "11111", 3.14, 0, 0];
+      // relaxed, hands together at the waist
+      const rest = (s: number): Hand => [s * .04, 1.0, .2, "01111", 1.9, 0, s * 1.25];
       const vec = (h: Hand) => [h[0], h[1], h[2], ...[0, 1, 2, 3, 4].map((i) => Number(h[3][i])), h[4] ?? 0, h[5] ?? 0, h[6] ?? 0, h[3].includes("s") ? 1 : 0];
       const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
       let brow = 0;
@@ -142,7 +154,7 @@ export default function Avatar({ frames, ask, beat }: { frames?: Frame[]; ask?: 
 
       const draw = (now: number) => {
         const { frames: fr, ask, t } = cur.current;
-        const f = fr?.length ? fr[Math.floor((now - t) / (fr[0].ms ?? FRAME_MS)) % fr.length] : null;
+        const f = fr?.length && (repeat || now - t < Math.max(2400, fr.length * (fr[0].ms ?? FRAME_MS))) ? fr[Math.floor((now - t) / (fr[0].ms ?? FRAME_MS)) % fr.length] : null;
         for (const a of arms) {
           const goal = vec((a.s < 0 ? f?.r : f?.l) ?? rest(a.s));
           const v = (a.v = a.v ? a.v.map((x, i) => x + (goal[i] - x) * .14) : goal);
@@ -159,6 +171,8 @@ export default function Avatar({ frames, ask, beat }: { frames?: Frame[]; ask?: 
             if (k === 0) j.rotation.z = i === 0 ? a.s * (.9 - c * .7) : a.s * (2.5 - i) * .13 * v[11];
           }));
         }
+        const blink = !calm && now % 4200 < 130 ? .15 : 1;
+        eyes.forEach((e) => { e.o.scale.y = e.y * blink; });
         brow += ((ask ? .018 : 0) - brow) * .12;
         brows.forEach((b) => { b.position.y = .058 + brow; });
         if (!calm) head.rotation.z = Math.sin(now / 1700) * .012;
@@ -168,7 +182,7 @@ export default function Avatar({ frames, ask, beat }: { frames?: Frame[]; ask?: 
         const w = el.clientWidth, h = el.clientHeight;
         if (!w || !h) return;
         renderer.setSize(w, h); camera.aspect = w / h;
-        camera.position.z = 2.75 * Math.max(1, .95 / camera.aspect); camera.updateProjectionMatrix();
+        camera.position.z = 2.55 * Math.max(1, .95 / camera.aspect); camera.updateProjectionMatrix();
       };
       const ro = new ResizeObserver(resize); ro.observe(el); resize();
       renderer.setAnimationLoop(draw);
@@ -179,7 +193,7 @@ export default function Avatar({ frames, ask, beat }: { frames?: Frame[]; ask?: 
       };
     })().catch(() => setErr("এই ডিভাইসে 3D দেখানো যাচ্ছে না।"));
     return () => { dead = true; stop(); };
-  }, []);
+  }, [look]);
 
   return <div className="stage" role="img" aria-label="ইশারা দেখানোর 3D চরিত্র"><div ref={box} className="stage-view" />{err && <p role="status">{err}</p>}</div>;
 }

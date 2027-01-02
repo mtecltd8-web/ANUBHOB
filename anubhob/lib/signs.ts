@@ -128,6 +128,12 @@ num(100, "একশ|একশো|hundred", R("20222"), R("01111"));
 // question signs raise the eyebrows
 for (const s of SIGNS) if (["where", "what", "how", "ask-name", "question", "time"].includes(s.id)) s.ask = true;
 
+// Banglish spellings, so typed Bangla in English letters is signed as words, not letters
+const BANGLISH: Record<string, string> = {
+  "ask-name": "tomar nam ki|tumar nam ki|apnar nam ki|tomar name ki", how: "kemon acho|kemon achen|kmn aso|kemon aso", fine: "valo achi|bhalo achi", me: "ami", my: "amar", name: "nam", thanks: "dhonnobad", hello: "salam|assalamu alaikum", yes: "ha|hae|ji", no: "na", water: "pani", help: "sahajjo|help koro", good: "valo|bhalo", bad: "kharap", eat: "khabo|khao", home: "basha|bari", where: "kothay", what: "ki", toilet: "bathroom jabo",
+};
+for (const [id, names] of Object.entries(BANGLISH)) SIGNS.find((s) => s.id === id)?.words.push(...names.split("|"));
+
 const toAscii = (t: string) => t.replace(/[০-৯]/g, (d) => String("০১২৩৪৫৬৭৮৯".indexOf(d)));
 
 const tokens = (t: string) => t.toLowerCase().normalize("NFC").split(/[\s।,.?!"'“”]+/).filter(Boolean);

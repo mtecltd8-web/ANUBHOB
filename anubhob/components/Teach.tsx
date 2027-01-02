@@ -85,6 +85,6 @@ export default function Teach({ reload }: { reload: () => void }) {
     <input aria-label="কোন কথা" placeholder="কোন কথা? যেমন: কেমন আছেন, how are you" value={word} onChange={(e) => setWord(e.target.value)} />
     <input aria-label="সাইনের ভিডিও" type="file" accept="video/*" disabled={busy} onChange={(e) => pick(e.target.files?.[0])} />
     <p role="status">{msg}</p>
-    {frames.length > 0 && <><div style={{ maxWidth: "24rem" }}><Avatar frames={frames} /></div><button className="primary" onClick={save}>সেভ করুন</button></>}
+    {frames.length > 0 && <><div style={{ maxWidth: "24rem" }}><Avatar frames={frames} loop /></div><button className="primary" onClick={save}>সেভ করুন</button></>}
   </section>);
 }

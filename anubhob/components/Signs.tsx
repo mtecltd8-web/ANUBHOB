@@ -1,6 +1,9 @@
 "use client";
-import { useEffect, useMemo, useState } from "react";
-import { hear, sayText } from "../lib/voice";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { talk, unlockSpeech } from "../lib/speak";
+import { keepListening } from "../lib/conversation";
+import SignCam from "./SignCam";
+import { GESTURES } from "../lib/recognize";
 import Practice, { SignData } from "./Practice";
 import Avatar, { FRAME_MS } from "./Avatar";
 import Lessons from "./Lessons";
@@ -73,15 +76,27 @@ export default function Signs({ tab, search, camera }: { tab: string; search: st
     setLog((l) => [...l, { mine: false, text: t }]);
   }
 
-  function listen() {
-    setNote("শুনছি… এখন বলুন");
-    hear("bn-BD", setHeard, (t, error) => { setNote(error); if (t) { setHeard(t); translate(t); } });
+
+  useEffect(() => { addEventListener("pointerdown", unlockSpeech, { once: true }); return () => removeEventListener("pointerdown", unlockSpeech); }, []);
+
+  // one press starts the whole conversation: the mic stays open and the camera stays on
+  const [live, setLive] = useState(false);
+  const onSpeech = useRef<(t: string) => void>(() => {});
+  useEffect(() => { if (tab !== "talk") setLive(false); }, [tab]);
+  useEffect(() => {
+    if (!live) return;
+    return keepListening(setHeard, (t) => onSpeech.current(t), (m) => { setNote(m); setLive(false); });
+  }, [live]);
+  onSpeech.current = (t) => { translate(t); setNote("এখন আপনার পালা: ইশারা করুন বা বোতাম চাপুন"); };
+  function toggle() {
+    unlockSpeech(); setLive(!live); setUseCamera(!live && camera);
+    setNote(live ? "" : "শুনছি। সামনের জন বলুন।");
   }
 
-  function send(t: string) {
+  function send(t: string, en = "") {
     if (!t.trim()) return;
     setNote("");
-    sayText(t, () => setNote("এই ডিভাইসে বাংলা কণ্ঠ নেই। ফোনের Text-to-speech সেটিংস থেকে বাংলা নামিয়ে নিন।"));
+    talk(t, en);
     setLog((l) => [...l, { mine: true, text: t }]); setReply("");
     play(toSigns(t, all).ids);
   }
@@ -111,26 +126,17 @@ export default function Signs({ tab, search, camera }: { tab: string; search: st
 
       <div className="panel" key={tab}>
         {tab === "talk" && <>
-          <section className="block">
-            <h2>সামনের জন বলছেন</h2>
-            <textarea aria-label="সামনের জনের কথা" placeholder="এখানে লিখুন, বা মাইক চাপুন" value={heard} onChange={(e) => setHeard(e.target.value)} />
-            <div className="row">
-              <button className="primary" onClick={listen}>মাইকে বলুন</button>
-              <button onClick={() => translate(heard)}>ইশারায় দেখান</button>
-            </div>
-            <p role="status">{note}</p>
-          </section>
-          <section className="block">
-            <h2>আপনার উত্তর</h2>
-            <div className="chips">{REPLIES.map((r) => <button key={r} onClick={() => send(r)}>{r}</button>)}</div>
-            <textarea aria-label="আপনার উত্তর" placeholder="উত্তর লিখুন" value={reply} onChange={(e) => setReply(e.target.value)} />
-            <div className="row">
-              <button className="primary" onClick={() => send(reply)}>বলে শোনান</button>
-              {camera && <button onClick={() => setUseCamera(!useCamera)}>{useCamera ? "ক্যামেরা বন্ধ করুন" : "ইশারায় উত্তর দিন"}</button>}
-            </div>
-            {useCamera && <Practice signs={data} names={names} reload={load} onRecognize={(w) => setReply((r) => `${r} ${w}`.trim())} />}
-          </section>
-          {log.length > 0 && <ul className="log" aria-live="polite">{log.map((l, i) => <li key={i} className={l.mine ? "mine" : ""}>{l.text}</li>)}</ul>}
+          <button className={live ? "start on" : "start"} onClick={toggle}>{live ? "কথোপকথন বন্ধ করুন" : "কথোপকথন শুরু করুন"}<small>{live ? "মাইক ও ক্যামেরা চালু আছে" : "মাইক ও ক্যামেরা একসাথে চালু হবে"}</small></button>
+          <p role="status" className="turn">{note}</p>
+          <div className="row say"><input className="grow" aria-label="সামনের জনের কথা" placeholder="সামনের জন বলুন বা লিখুন" value={heard} onChange={(e) => setHeard(e.target.value)} onKeyDown={(e) => e.key === "Enter" && translate(heard)} />
+            <button onClick={() => translate(heard)}>ইশারা দেখান</button></div>
+          {useCamera && <SignCam onWord={send} />}
+          <h3>আপনার উত্তর <small className="soft">চাপলেই শোনাবে</small></h3>
+          <div className="chips">{REPLIES.map((r) => <button key={r} onClick={() => { unlockSpeech(); send(r); }}>{r}</button>)}</div>
+          <div className="row say"><input className="grow" aria-label="আপনার উত্তর" placeholder="নিজে লিখুন" value={reply} onChange={(e) => setReply(e.target.value)} />
+            <button className="primary" onClick={() => { unlockSpeech(); send(reply); }}>শোনান</button></div>
+          <details className="help"><summary>ক্যামেরা কোন ভঙ্গি চেনে</summary><p>{Object.values(GESTURES).map(([i, w]) => `${i} ${w}`).join("  ·  ")}</p></details>
+          {log.length > 0 && <div className="chat"><ul className="log" aria-live="polite">{log.map((l, i) => <li key={i} className={l.mine ? "mine" : ""} onClick={() => { unlockSpeech(); talk(l.text); }}><small>{l.mine ? "আপনি" : "সামনের জন"}</small>{l.text}</li>)}</ul></div>}
         </>}
 
         {tab === "learn" && <Lessons names={names} show={(id, quiz) => play([id], quiz)} />}

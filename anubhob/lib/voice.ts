@@ -25,8 +25,13 @@ export function sayText(t: string, onNoVoice?: () => void) {
   u.lang = /[\u0980-\u09FF]/.test(t) ? "bn-BD" : "en-US";
   const voices = speechSynthesis.getVoices(), short = u.lang.slice(0, 2);
   const voice = voices.find((v) => v.lang.replace("_", "-").startsWith(short));
-  if (voice) u.voice = voice;
-  else if (voices.length) onNoVoice?.();
+  if (voice) { u.voice = voice; u.lang = voice.lang; }
+  else if (voices.length && short === "bn") {
+    // no Bangla voice on this device: ask the server for audio, if a key is configured
+    fetch("/api/tts", { method: "POST", body: JSON.stringify({ text: t.slice(0, 500) }) })
+      .then((r) => (r.ok ? r.json() : Promise.reject())).then((d) => new Audio(`data:audio/mp3;base64,${d.audio}`).play()).catch(() => onNoVoice?.());
+    return;
+  }
   speechSynthesis.cancel(); speechSynthesis.speak(u);
 }
 

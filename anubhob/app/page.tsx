@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
+import { Ear, Eye } from "lucide-react";
 import Avatar from "../components/Avatar";
 import { SIGNS } from "../lib/signs";
 
@@ -28,6 +29,16 @@ export default function Home() {
     setBusy(false);
   }
 
+  // wake the server and database while the person is still reading this page
+  useEffect(() => { fetch("/api/health").catch(() => {}); }, []);
+
+  async function demo(profile: string) {
+    setBusy(true);
+    const r = await fetch("/api/auth", { method: "POST", body: JSON.stringify({ mode: "demo", profile }) }).catch(() => null);
+    if (r?.ok) return location.assign("/dashboard");
+    setError("ডেমো চালু হয়নি। আবার চেষ্টা করুন।"); setBusy(false);
+  }
+
   return (<div className="page"><div className="wrap">
     <header className="top"><span className="brand"><i />অনুভব</span></header>
     <main className="hero">
@@ -37,6 +48,17 @@ export default function Home() {
         <Avatar frames={SHOW[i].frames} />
         <div className="caption" aria-hidden="true"><b key={i}>{SHOW[i].bn}</b></div>
       </div>
+      <div>
+      <section className="guest" aria-label="গেস্ট লগইন">
+      <div className="arrow" aria-hidden="true">⬇</div>
+      <h2>Guest Login (Deaf / Blind)</h2>
+      <p>অ্যাকাউন্ট ছাড়াই এক চাপে ঢুকুন। অগ্রগতি এই ডিভাইসে মনে থাকবে।</p>
+      <div className="guest-modes">
+        <button disabled={busy} onClick={() => demo("deaf")}><Ear size={30} />Deaf<small>বধির · দেখে</small></button>
+        <button disabled={busy} onClick={() => demo("blind")}><Eye size={30} />Blind<small>অন্ধ · শুনে</small></button>
+      </div>
+      <p role="alert" className="error">{error}</p>
+    </section>
       <section className="card" aria-label={mode === "login" ? "লগইন" : "নতুন অ্যাকাউন্ট"}>
         <h2>{mode === "login" ? "আপনার অ্যাকাউন্টে ঢুকুন" : "নতুন অ্যাকাউন্ট খুলুন"}</h2>
         <form onSubmit={submit}>
@@ -57,6 +79,7 @@ export default function Home() {
           {mode === "login" ? "নতুন অ্যাকাউন্ট খুলতে চাই" : "আমার অ্যাকাউন্ট আছে"}
         </button>
       </section>
+      </div>
     </main>
   </div></div>);
 }

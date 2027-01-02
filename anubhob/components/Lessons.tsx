@@ -56,10 +56,11 @@ export default function Lessons({ names, show }: { names: Record<string, string>
   return (<div className="panel">
     <h2>৬ সপ্তাহের কোর্স</h2>
     <progress max={6} value={done.length} aria-label="কোর্সের অগ্রগতি" />
+    <p>⭐ পয়েন্ট: {done.length * 100}</p>
     <p role="status">{result || `${done.length}টি সপ্তাহ শেষ হয়েছে।`}</p>
     <ol className="weeks">{WEEKS.map((w, i) => <li key={w.title}>
-      <button aria-expanded={open === i} onClick={() => setOpen(open === i ? -1 : i)}>
-        <span>সপ্তাহ {i + 1}: {w.title}</span>{done.includes(i + 1) && <span className="done">শেষ ✓</span>}
+      <button aria-expanded={open === i} disabled={i > 0 && !done.includes(i)} onClick={() => setOpen(open === i ? -1 : i)}>
+        <span>{i > 0 && !done.includes(i) ? "🔒 " : ""}লেভেল {i + 1}: {w.title}</span>{done.includes(i + 1) && <span className="done">শেষ ✓</span>}
       </button>
       {open === i && <div className="panel">
         <p className="soft">{w.note}</p>
