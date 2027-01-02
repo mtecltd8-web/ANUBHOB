@@ -10,7 +10,7 @@ const DEAF = [["home", "ড্যাশবোর্ড", LayoutDashboard], ["tal
 const BLIND = [["home", "ড্যাশবোর্ড", LayoutDashboard], ["read", "পড়ুন", ScanText], ["guard", "পাহারা", ShieldAlert], ["settings", "সেটিংস", Settings]] as const;
 type Data = { weeks: number[]; scores: { signId: string; score: number }[]; docs: { doc: string; page: number }[] };
 
-export default function Shell({ name, id, blind, admin, features }: { name: string; id: string; blind: boolean; admin: boolean; features: Record<string, boolean> }) {
+export default function Shell({ name, id, blind, admin, features, guest }: { guest: boolean; name: string; id: string; blind: boolean; admin: boolean; features: Record<string, boolean> }) {
   const nav = (blind ? BLIND : DEAF).filter((n) => features[n[0]] !== false);
   const [view, setView] = useState<string>(blind ? "read" : "talk");
   const [small, setSmall] = useState(false);
@@ -58,6 +58,11 @@ export default function Shell({ name, id, blind, admin, features }: { name: stri
       <header>
         <button className="icon mobile" aria-label="মেনু" onClick={() => setDrawer(true)}><Menu size={20} /></button>
         {!blind ? <label className="search"><Search size={17} /><input aria-label="ইশারা খুঁজুন" placeholder="ইশারা খুঁজুন" value={search} onChange={(e) => { setSearch(e.target.value); setView("words"); }} /></label> : <span className="search" />}
+        {guest && <div className="modes" role="group" aria-label="মোড বদলান">{([["deaf", "🧏", "বধির"], ["blind", "🦯", "অন্ধ"]] as const).map(([m, icon, label]) => <button key={m} aria-pressed={(m === "blind") === blind} aria-label={`${label} মোড`} onClick={async () => {
+          if ((m === "blind") === blind) return;
+          const r = await fetch("/api/auth", { method: "PATCH", body: JSON.stringify({ profile: m }) }).catch(() => null);
+          if (r?.ok) location.reload();
+        }}>{icon}<span> {label}</span></button>)}</div>}
         <details><summary className="icon" aria-label="নোটিফিকেশন"><Bell size={19} /></summary>
           <p className="pop">{blind ? "পড়া শুরু করতে “পড়ুন” খুলুন।" : next ? `পরের পাঠ: সপ্তাহ ${next}` : "কোর্স শেষ হয়েছে।"}</p></details>
         <button className="icon" aria-label="থিম বদলান" onClick={theme}>{light ? <Moon size={19} /> : <Sun size={19} />}</button>
@@ -66,7 +71,7 @@ export default function Shell({ name, id, blind, admin, features }: { name: stri
       <main key={title}>
         <h2>{view === "home" ? `স্বাগতম, ${name}` : title}</h2>
         {view === "home" && (!data ? <div className="skeleton" /> : <>
-          <div className="row">{nav.slice(1, -1).filter((n) => n[0] !== "words").map(([v, label, Icon]) => <button key={v} onClick={() => go(v)}><Icon size={17} /> {label}</button>)}</div>
+          <div className="blocks">{nav.slice(1, -1).filter((n) => n[0] !== "words").map(([v, label, Icon]) => <button key={v} onClick={() => go(v)}><Icon size={17} /> {label}</button>)}</div>
           <dl className="stats">{stats.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
           <h3>সাম্প্রতিক কাজ</h3>
           <ul className="activity">{(blind ? data.docs.map((d) => [d.doc.replace(/:\d+$/, ""), `পৃষ্ঠা ${d.page}`]) : data.scores.map((s) => [s.signId.replace(/^(letter|num)-/, "").toUpperCase(), `স্কোর ${s.score}`])).map(([a, b], i) => <li key={i}><span>{a}</span><span className="soft">{b}</span></li>)}</ul>

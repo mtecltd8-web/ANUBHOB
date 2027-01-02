@@ -10,6 +10,6 @@ function hand(open: number[]): P[] {
   return p;
 }
 describe("gestures", () => {
-  it("reads two fingers and a fist", () => { expect(gesture(hand([1, 1, 0, 0]))).toBe("01100"); expect(gesture(hand([0, 0, 0, 0]))).toBe("00000"); });
+  it("reads two fingers and a fist from straightness", () => { expect(gesture(hand([1, 1, 0, 0]))).toBe("01100"); expect(gesture(hand([0, 0, 0, 0]))).toBe("00000"); });
   it("signs Banglish as words", () => expect(translate("tumar nam ki", SIGNS).ids).toEqual(["ask-name"]));
 });

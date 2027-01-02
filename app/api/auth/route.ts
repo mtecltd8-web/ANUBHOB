@@ -32,7 +32,7 @@ export async function POST(req: Request) {
     if (!profile.success) return fail("অনুরোধটি সঠিক নয়।");
     await connect();
     if (await limited(`demo:${clientIp(req.headers.get("x-forwarded-for"))}`, 40)) return fail("পরে আসুন।", 429);
-    const user = await User.create({ name: "ডেমো", email: `demo-${crypto.randomUUID()}@demo.invalid`, profile: profile.data });
+    const user = await User.create({ name: "গেস্ট", email: `demo-${crypto.randomUUID()}@demo.invalid`, profile: profile.data });
     await setSession({ id: String(user._id), name: user.name, profile: profile.data });
     return NextResponse.json({ ok: true });
   }

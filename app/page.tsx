@@ -9,6 +9,7 @@ export default function Home() {
   const [mode, setMode] = useState<"login" | "register">("login");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [guest, setGuest] = useState(false);
 
   const [i, setI] = useState(0);
   useEffect(() => {
@@ -44,10 +45,18 @@ export default function Home() {
         <Avatar frames={SHOW[i].frames} />
         <div className="caption" aria-hidden="true"><b key={i}>{SHOW[i].bn}</b></div>
       </div>
+      <div>
+      <section className="guest" aria-label="গেস্ট লগইন">
+      <div className="arrow" aria-hidden="true">⬇</div>
+      <button className="guest-btn" aria-expanded={guest} onClick={() => setGuest(true)}>Guest Login (Deaf / Blind)<small>গেস্ট হিসেবে ঢুকুন · অ্যাকাউন্ট লাগবে না</small></button>
+      {guest && <div className="guest-modes">
+        <button disabled={busy} autoFocus onClick={() => demo("deaf")}>🧏 বধির মোড<small>দেখে ব্যবহার করুন</small></button>
+        <button disabled={busy} onClick={() => demo("blind")}>🦯 অন্ধ মোড<small>শুনে ব্যবহার করুন</small></button>
+      </div>}
+      <p role="alert" className="error">{guest ? error : ""}</p>
+    </section>
       <section className="card" aria-label={mode === "login" ? "লগইন" : "নতুন অ্যাকাউন্ট"}>
         <h2>{mode === "login" ? "আপনার অ্যাকাউন্টে ঢুকুন" : "নতুন অ্যাকাউন্ট খুলুন"}</h2>
-        <p>বিচারকদের জন্য, অ্যাকাউন্ট ছাড়াই দেখুন:</p>
-        <div className="choices"><button className="primary" disabled={busy} onClick={() => demo("deaf")}>🧏 বধির ডেমো</button><button className="primary" disabled={busy} onClick={() => demo("blind")}>🦯 অন্ধ ডেমো</button></div>
         <form onSubmit={submit}>
           {mode === "register" && <>
             <label>নাম<input name="name" autoComplete="name" required /></label>
@@ -66,6 +75,7 @@ export default function Home() {
           {mode === "login" ? "নতুন অ্যাকাউন্ট খুলতে চাই" : "আমার অ্যাকাউন্ট আছে"}
         </button>
       </section>
+      </div>
     </main>
   </div></div>);
 }
